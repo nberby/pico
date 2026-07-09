@@ -262,10 +262,11 @@ int WINAPI wWinMain(HINSTANCE hInstance,
     
     
     
-    ////////////////////////////////
-    // nb: Magenta texture
     float colors[4] = {0.0f, 0.0f, 0.0f, 1.0f};
     r_clear(colors);
+    
+    ////////////////////////////////
+    // nb: Magenta texture
     unsigned char data[] = {
       0x00, 0x00, 0x00, 0xff,
       0xff, 0x00, 0xff, 0xff,
