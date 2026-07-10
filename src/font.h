@@ -35,12 +35,18 @@ struct F_State
   XMINT2                    bitmap_render_target_dim;
   IDWriteBitmapRenderTarget *bitmap_render_target;
   
+  // TODO(nb): create a system to allow for more than one font face
   IDWriteFontFace           *font_face;
+  // TODO(nb): create a system to chain atlas textures
   R_Handle                  atlas;
+  R_Handle                  ascii_atlas;
 };
 
 void f_init();
 void f_destroy();
+void f_frame();
+
+F_GlyphMetrics f_glyph_metrics[128];
 
 global F_State *f_state = {};
 // TODO(nb): hash map of glyph metrics

@@ -184,7 +184,6 @@ LRESULT CALLBACK WndProc(HWND hwnd,
     RECT rc;
     GetClientRect(hwnd, &rc);
     r_window_size_changed(rc.right - rc.left, rc.bottom - rc.top);
-    
     break;
     
     case WM_POWERBROADCAST:
@@ -277,8 +276,10 @@ int WINAPI wWinMain(HINSTANCE hInstance,
     InstanceData idata = {{0, 0}, {100, 100}, {0.0f, 0.0f, 1.0f, 1.0f}};
     r_submit_batch(&idata, 1, texture);
     r_tex2d_release(texture);
+    draw_ascii_text("A long string to test the text rendering", 10, 10);
     ////////////////////////////////
     r_present();
+    f_frame();
   }
   
   MSG msg = {0};
@@ -293,7 +294,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       WaitMessage();
     }
   }
-  r_destroy();
   f_destroy();
+  r_destroy();
   return 0;
 }
