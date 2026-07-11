@@ -256,31 +256,20 @@ int WINAPI wWinMain(HINSTANCE hInstance,
     r_set_window(hwnd, 976, 680);
     // NOTE(nb): ShowWindow() issues a WM_SIZE event, which will create size dependant resources for us 
     ShowWindow(hwnd, nCmdShow);
-    
-    /////
-    
-    
-    
-    float colors[4] = {0.0f, 0.0f, 0.0f, 1.0f};
-    r_clear(colors);
-    
-    ////////////////////////////////
-    // nb: Magenta texture
-    unsigned char data[] = {
-      0x00, 0x00, 0x00, 0xff,
-      0xff, 0x00, 0xff, 0xff,
-      0xff, 0x00, 0xff, 0xff,
-      0x00, 0x00, 0x00, 0xff
-    };
-    R_Handle texture = r_tex2d_alloc({2, 2}, data);
-    InstanceData idata = {{0, 0}, {100, 100}, {0.0f, 0.0f, 1.0f, 1.0f}};
-    r_submit_batch(&idata, 1, texture);
-    r_tex2d_release(texture);
-    draw_ascii_text("A long string to test the text rendering", 10, 10);
-    ////////////////////////////////
-    r_present();
-    f_frame();
   }
+  
+  
+  ////////////////////////////////
+  // nb: Magenta texture
+  unsigned char data[] = {
+    0x00, 0x00, 0x00, 0xff,
+    0xff, 0x00, 0xff, 0xff,
+    0xff, 0x00, 0xff, 0xff,
+    0x00, 0x00, 0x00, 0xff
+  };
+  R_Handle texture = r_tex2d_alloc({2, 2}, data);
+  InstanceData idata = {{0, 0}, {100, 100}, {0.0f, 0.0f, 1.0f, 1.0f}};
+  ////////////////////////////////
   
   MSG msg = {0};
   while(msg.message != WM_QUIT)
@@ -291,9 +280,22 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       DispatchMessage(&msg);
     }else
     {
+      ////////////////////////////////
+      float colors[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+      r_clear(colors);
+      ////////////////////////////////
+      r_submit_batch(&idata, 1, texture);
+      draw_ascii_text("A long string to test the text rendering", 10, 10);
+      ////////////////////////////////
+      r_present();
+      f_frame();
+      ////////////////////////////////
+      
       WaitMessage();
     }
   }
+  r_tex2d_release(texture);
+  
   f_destroy();
   r_destroy();
   return 0;
