@@ -37,6 +37,16 @@ typedef double      f64;
 #define Clamp(A,X,B) (((X)<(A))?(A):((X)>(B))?(B):(X))
 
 ////////////////////////////////
+//~ nb: String
+typedef struct String8 String8;
+struct String8
+{
+  char *str;
+  u64  size;
+};
+#define str8_lit(str) String8{str, sizeof(str) - 1} 
+
+////////////////////////////////
 //~ nb: Arena
 typedef struct Arena Arena;
 struct Arena
@@ -211,7 +221,8 @@ LRESULT CALLBACK WndProc(HWND hwnd,
   }
   return 0;
 }
-// main
+////////////////////////////////
+//~ nb: Entry point
 int WINAPI wWinMain(HINSTANCE hInstance, 
                     HINSTANCE hPrevInstance, 
                     PWSTR pCmdLine, 
@@ -285,7 +296,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       r_clear(colors);
       ////////////////////////////////
       r_submit_batch(&idata, 1, texture);
-      draw_ascii_text("A long string to test the text rendering", 10, 10);
+      draw_ascii_text("Very long text to try the string rendering capabilities of DirectWrtie", 10, 10);
       ////////////////////////////////
       r_present();
       f_frame();
