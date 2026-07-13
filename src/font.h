@@ -73,5 +73,6 @@ F_GlyphMetrics f_glyph_metrics[128];
 global F_State *f_state = {};
 
 internal F_Atlas *f_atlas_alloc();
-
+internal u32 f_utf8_decode(const char *ptr, u32 *out_codepoint);
+internal F_GlyphMetrics f_get_glyph_metrics(u32 codepoint);
 #endif //FONT_H

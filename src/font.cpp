@@ -268,9 +268,8 @@ f_atlas_alloc()
   return atlas;
 }
 
-// Decodes a single UTF-8 codepoint from a byte stream and returns how many bytes it consumed.
 internal u32
-utf8_decode(const char *ptr, u32 *out_codepoint)
+f_utf8_decode(const char *ptr, u32 *out_codepoint)
 {
   u8 c = (u8)*ptr;
   if (c <= 0x7F) 
@@ -294,7 +293,15 @@ utf8_decode(const char *ptr, u32 *out_codepoint)
     return 4;
   }
   
-  // Invalid UTF-8 fallback
   *out_codepoint = 0xFFFD; 
   return 1;
+}
+
+internal F_GlyphMetrics
+f_get_glyph_metrics(u32 codepoint)
+{
+  u32 bucket_idx = codepoint & (F_GLYPH_MAP_SIZE - 1);
+  F_GlyphNode node = f_state->glyph_map[bucket_idx];
+  F_GlyphMetrics metrics = {};
+  return metrics;
 }
