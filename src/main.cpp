@@ -297,6 +297,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       ////////////////////////////////
       r_submit_batch(&idata, 1, texture);
       draw_ascii_text("Very long text to try the string rendering capabilities of DirectWrtie", 10, 10);
+      r_draw_texture(f_state->ascii_atlas, 0, 0);
       ////////////////////////////////
       r_present();
       f_frame();

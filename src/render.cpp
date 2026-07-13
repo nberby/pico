@@ -674,6 +674,19 @@ r_submit_batch(const InstanceData *instance_data, u32 length, R_Handle texture)
                                          0);            // start instance loc
 }
 
+void
+r_draw_texture(R_Handle texture, f32 x, f32 y)
+{
+  R_Tex2D *tex2d = r_tex2d_from_handle(texture);
+  InstanceData instance_data = 
+  {
+    {x, y}, 
+    {(float)tex2d->size.x, (float)tex2d->size.y}, 
+    {0.0f, 0.0f, 1.0f, 1.0f}
+  };
+  r_submit_batch(&instance_data, 1, texture);
+}
+
 internal R_Tex2D *
 r_tex2d_from_handle(R_Handle handle)
 {

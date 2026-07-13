@@ -100,6 +100,7 @@ void r_handle_device_lost();
 
 void r_set_transform(f32 x, f32 y, f32 scale_x, f32 scale_y);
 void r_submit_batch(const InstanceData *data, u32 data_len, R_Handle texture);
+void r_draw_texture(R_Handle texture, f32 x, f32 y);
 void r_clear(const float *color);
 void r_present();
 
