@@ -6,6 +6,7 @@
 
 #include <intrin.h>
 #define Assert(cond) do{ if(!(cond)) __debugbreak(); } while(0)
+#define AssertPow2(x) Assert(x > 0 && ( x & (x - 1)) == 0)
 
 #include <stdint.h>
 typedef int8_t      s8;
@@ -45,6 +46,7 @@ struct String8
   u64  size;
 };
 #define str8_lit(str) String8{str, sizeof(str) - 1} 
+#define String(str) str8_lit(str)
 
 ////////////////////////////////
 //~ nb: Arena
@@ -295,8 +297,9 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       float colors[4] = {0.0f, 0.0f, 0.0f, 1.0f};
       r_clear(colors);
       ////////////////////////////////
+      u32 codepoint;
+      utf8_decode("猫", &codepoint);
       r_submit_batch(&idata, 1, texture);
-      draw_ascii_text("Very long text to try the string rendering capabilities of DirectWrtie", 10, 10);
       r_draw_texture(f_state->ascii_atlas, 0, 0);
       ////////////////////////////////
       r_present();

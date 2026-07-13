@@ -5,6 +5,11 @@
 
 #include <dwrite_3.h>
 
+// nb: Constants
+#define F_ATLAS_SIZE     1024
+#define F_GLYPH_MAP_SIZE 1024
+#define F_FONT_SIZE      48 * 96.0f / 72.0f
+
 typedef struct F_GlyphMetrics F_GlyphMetrics;
 struct F_GlyphMetrics
 {
@@ -18,10 +23,23 @@ struct F_GlyphMetrics
   s32 advance;
 };
 
-typedef struct F_FontFace F_FontFace;
-struct F_FontFace
+typedef struct F_Atlas F_Atlas;
+struct F_Atlas
 {
-  
+  F_Atlas  *next;
+  R_Handle texture;
+  u32      shelf_x;
+  u32      shelf_y;
+  u32      shelf_h;
+};
+
+typedef struct F_GlyphNode F_GlyphNode;
+struct F_GlyphNode
+{
+  F_GlyphNode       *next;
+  F_GlyphMetrics    glyph_metrics;
+  u32               codepoint;     //key
+  u32               atlas_idx;
 };
 
 typedef struct F_State F_State;
@@ -34,12 +52,16 @@ struct F_State
   IDWriteGdiInterop         *gdi_interop;
   XMINT2                    bitmap_render_target_dim;
   IDWriteBitmapRenderTarget *bitmap_render_target;
-  
   // TODO(nb): create a system to allow for more than one font face
   IDWriteFontFace           *font_face;
+  
+  ////////////////////////////////
+  //- nb: Atlas
   // TODO(nb): create a system to chain atlas textures
-  R_Handle                  atlas;
+  F_Atlas                   *atlas;
+  u32                       atlas_count;
   R_Handle                  ascii_atlas;
+  F_GlyphNode               glyph_map[1024];
 };
 
 void f_init();
@@ -49,6 +71,7 @@ void f_frame();
 F_GlyphMetrics f_glyph_metrics[128];
 
 global F_State *f_state = {};
-// TODO(nb): hash map of glyph metrics
+
+internal F_Atlas *f_atlas_alloc();
 
 #endif //FONT_H

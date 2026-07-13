@@ -3,17 +3,13 @@
 #pragma comment(lib, "gdi32")
 #pragma comment(lib, "dwrite")
 
-
-#define FONT_ATLAS_SIZE 1024
-#define FONT_SIZE 48 * 96.0f / 72.0f
-
 internal void
 font_bake_ascii_atlas()
 {
   const u8 text[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz 1234567890!-_/\\':;,.+-=*%";
   const u32 count = sizeof(text) / sizeof(text[0]) - 1;
   
-  u8 *atlas_buffer = (u8*)arena_push(f_state->arena, FONT_ATLAS_SIZE * FONT_ATLAS_SIZE * 4);
+  u8 *atlas_buffer = (u8*)arena_push(f_state->arena, F_ATLAS_SIZE * F_ATLAS_SIZE * 4);
   Temp temp = temp_begin(f_state->frame_arena);
   u32 *codepoints = (u32*)arena_push(temp.arena, sizeof(u32) * count);
   for(u32 i = 0; i < count; i++)
@@ -30,7 +26,7 @@ font_bake_ascii_atlas()
   DWRITE_FONT_METRICS font_metrics = {0};
   f_state->font_face->GetMetrics(&font_metrics);
   
-  f32 scale = FONT_SIZE / (float)font_metrics.designUnitsPerEm;
+  f32 scale = F_FONT_SIZE / (float)font_metrics.designUnitsPerEm;
   f32 ascent  = font_metrics.ascent * scale;
   f32 descent = font_metrics.descent * scale;
   
@@ -62,13 +58,13 @@ font_bake_ascii_atlas()
     u32 padded_w  = (u32)ceilf(glyph_w)  + (padding * 2);
     u32 padded_h  = (u32)ceilf(glyph_h)  + (padding * 2);
     
-    if(shelf_x + padded_w > FONT_ATLAS_SIZE)
+    if(shelf_x + padded_w > F_ATLAS_SIZE)
     {
       shelf_x = 0;
       shelf_y += shelf_h;
       shelf_h = 0;
     }
-    if(shelf_y + padded_h > FONT_ATLAS_SIZE)
+    if(shelf_y + padded_h > F_ATLAS_SIZE)
     {
       // TODO(nb): atlas is full, create a new one
       //__debugbreak();
@@ -79,7 +75,7 @@ font_bake_ascii_atlas()
       shelf_h = padded_h;
     }
     // nb: store metrics
-    const f32 uv_size = 1.0f / FONT_ATLAS_SIZE;
+    const f32 uv_size = 1.0f / F_ATLAS_SIZE;
     f_glyph_metrics[text[i]].left_bearing = roundf(lsb - padding);
     f_glyph_metrics[text[i]].top_bearing  = roundf(tsb - padding);
     f_glyph_metrics[text[i]].advance      = advance;
@@ -96,7 +92,7 @@ font_bake_ascii_atlas()
     DWRITE_GLYPH_RUN glyph_run = {0};
     {
       glyph_run.fontFace = f_state->font_face;
-      glyph_run.fontEmSize = FONT_SIZE;
+      glyph_run.fontEmSize = F_FONT_SIZE;
       glyph_run.glyphCount = 1;
       glyph_run.glyphIndices = &glyph_idx[i];
     }
@@ -116,7 +112,7 @@ font_bake_ascii_atlas()
       {
         u8 *src_pixel = src_pixels + (y * src_pitch) + (x * 4);
         u8 intensity = src_pixel[0];
-        u32 atlas_idx = ((shelf_y + y) * FONT_ATLAS_SIZE + (shelf_x + x)) * 4;
+        u32 atlas_idx = ((shelf_y + y) * F_ATLAS_SIZE + (shelf_x + x)) * 4;
         atlas_buffer[atlas_idx + 0] = 255;
         atlas_buffer[atlas_idx + 1] = 255;
         atlas_buffer[atlas_idx + 2] = 255;
@@ -130,7 +126,7 @@ font_bake_ascii_atlas()
   temp_end(temp);
   
   // Update the GPU texture with the new buffer contents
-  R_Handle handle = r_tex2d_alloc({FONT_ATLAS_SIZE, FONT_ATLAS_SIZE}, atlas_buffer);
+  R_Handle handle = r_tex2d_alloc({F_ATLAS_SIZE, F_ATLAS_SIZE}, atlas_buffer);
   f_state->ascii_atlas = handle;
 }
 
@@ -170,6 +166,7 @@ void f_frame()
 void 
 f_init()
 {
+  AssertPow2(F_GLYPH_MAP_SIZE);
   Arena *arena = arena_alloc();
   f_state = (F_State*)arena_push(arena, sizeof(F_State));
   f_state->arena = arena;
@@ -224,6 +221,7 @@ f_init()
   family->Release();
   system_collection->Release();
   
+  f_atlas_alloc();
   font_bake_ascii_atlas();
 }
 
@@ -235,8 +233,68 @@ f_destroy()
   f_state->base_rendering_params->Release();
   f_state->gdi_interop->Release();
   f_state->bitmap_render_target->Release();
-  r_tex2d_release(f_state->atlas);
   r_tex2d_release(f_state->ascii_atlas);
   arena_release(f_state->frame_arena);
   arena_release(f_state->arena);
+}
+
+internal F_Atlas *
+f_atlas_alloc()
+{
+  F_Atlas *atlas = (F_Atlas*)arena_push(f_state->arena, sizeof(F_Atlas));
+  {
+    atlas->next = NULL;
+    atlas->texture = r_tex2d_alloc({1024, 1024}, NULL);
+    atlas->shelf_x = 0;
+    atlas->shelf_y = 0;
+    atlas->shelf_h = 0;
+  }
+  // nb: if no atlas is active
+  if(f_state->atlas_count == 0)
+  {
+    f_state->atlas = atlas;
+  }else
+  {
+    // nb: append atlas to the end of the chain
+    u32 idx;
+    F_Atlas *tmp = f_state->atlas;
+    while(tmp->next != NULL)
+    {
+      tmp = tmp->next;
+    }
+    tmp->next = atlas;
+  }
+  f_state->atlas_count++;
+  return atlas;
+}
+
+// Decodes a single UTF-8 codepoint from a byte stream and returns how many bytes it consumed.
+internal u32
+utf8_decode(const char *ptr, u32 *out_codepoint)
+{
+  u8 c = (u8)*ptr;
+  if (c <= 0x7F) 
+  {
+    *out_codepoint = c;
+    return 1;
+  }
+  else if ((c & 0xE0) == 0xC0) 
+  {
+    *out_codepoint = ((c & 0x1F) << 6) | ((u8)ptr[1] & 0x3F);
+    return 2;
+  }
+  else if ((c & 0xF0) == 0xE0) 
+  {
+    *out_codepoint = ((c & 0x0F) << 12) | (((u8)ptr[1] & 0x3F) << 6) | ((u8)ptr[2] & 0x3F);
+    return 3;
+  }
+  else if ((c & 0xF8) == 0xF0) 
+  {
+    *out_codepoint = ((c & 0x07) << 18) | (((u8)ptr[1] & 0x3F) << 12) | (((u8)ptr[2] & 0x3F) << 6) | ((u8)ptr[3] & 0x3F);
+    return 4;
+  }
+  
+  // Invalid UTF-8 fallback
+  *out_codepoint = 0xFFFD; 
+  return 1;
 }
