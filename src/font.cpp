@@ -170,9 +170,10 @@ f_init()
   Arena *arena = arena_alloc();
   f_state = (F_State*)arena_push(arena, sizeof(F_State));
   f_state->arena = arena;
-  
-  Arena *frame_arena = arena_alloc();
-  f_state->frame_arena = frame_arena;
+  f_state->frame_arena = arena_alloc();
+  // TODO(nb): separate memory container for the hash map
+  // hash_map_arena
+  f_state->glyph_map = (F_GlyphNode*)arena_push(arena, sizeof(F_GlyphNode) * F_GLYPH_MAP_SIZE);
   
   //- nb: Create factory
   HRESULT hr = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,
@@ -222,6 +223,7 @@ f_init()
   system_collection->Release();
   
   f_atlas_alloc();
+  f_bake_single_glyph(97);
   font_bake_ascii_atlas();
 }
 
@@ -233,22 +235,33 @@ f_destroy()
   f_state->base_rendering_params->Release();
   f_state->gdi_interop->Release();
   f_state->bitmap_render_target->Release();
+  ////////////////////////////////
+  //- nb: Release atlas textures
   r_tex2d_release(f_state->ascii_atlas);
+  while(f_state->atlas != NULL)
+  {
+    r_tex2d_release(f_state->atlas->texture);
+    f_state->atlas = f_state->atlas->next;
+    f_state->atlas_count--;
+  }
+  ////////////////////////////////
   arena_release(f_state->frame_arena);
   arena_release(f_state->arena);
 }
 
-internal F_Atlas *
+internal void
 f_atlas_alloc()
 {
   F_Atlas *atlas = (F_Atlas*)arena_push(f_state->arena, sizeof(F_Atlas));
   {
     atlas->next = NULL;
-    atlas->texture = r_tex2d_alloc({1024, 1024}, NULL);
+    atlas->texture = r_tex2d_alloc({F_ATLAS_SIZE, F_ATLAS_SIZE}, NULL);
+    atlas->cpu_buffer = (u8*)arena_push(f_state->arena, F_ATLAS_SIZE * F_ATLAS_SIZE * 4);
     atlas->shelf_x = 0;
     atlas->shelf_y = 0;
     atlas->shelf_h = 0;
   }
+  
   // nb: if no atlas is active
   if(f_state->atlas_count == 0)
   {
@@ -265,7 +278,6 @@ f_atlas_alloc()
     tmp->next = atlas;
   }
   f_state->atlas_count++;
-  return atlas;
 }
 
 internal u32
@@ -302,6 +314,118 @@ f_get_glyph_metrics(u32 codepoint)
 {
   u32 bucket_idx = codepoint & (F_GLYPH_MAP_SIZE - 1);
   F_GlyphNode node = f_state->glyph_map[bucket_idx];
+  if(node.codepoint == codepoint)
+  {
+    // nb: cache hit: get it
+    OutputDebugString("Hit\n");
+  }else
+  {
+    // nb: cache miss: place it
+    OutputDebugString("Miss\n");
+    // f_rasterize_glyph();
+    u16 glyph_idx;
+    f_state->font_face->GetGlyphIndices(&codepoint, 1, &glyph_idx);
+    DWRITE_GLYPH_METRICS glyph_metrics = {};
+    f_state->font_face->GetDesignGlyphMetrics(&glyph_idx, 1, &glyph_metrics);
+    DWRITE_FONT_METRICS font_metrics = {};
+    f_state->font_face->GetMetrics(&font_metrics);
+    f32 scale = F_FONT_SIZE / (float) font_metrics.designUnitsPerEm;
+    f32 ascent = font_metrics.ascent * scale;
+    f32 descent = font_metrics.descent * scale;
+    
+  }
   F_GlyphMetrics metrics = {};
   return metrics;
+}
+
+internal void
+f_bake_single_glyph(u32 codepoint)
+{
+  // nb: Get index
+  u16 glyph_idx;
+  f_state->font_face->GetGlyphIndices(&codepoint, 1, &glyph_idx);
+  
+  // nb: Get metrics
+  DWRITE_GLYPH_METRICS glyph_metrics;
+  f_state->font_face->GetDesignGlyphMetrics(&glyph_idx, 1, &glyph_metrics);
+  
+  DWRITE_FONT_METRICS font_metrics = {0};
+  f_state->font_face->GetMetrics(&font_metrics);
+  
+  f32 scale   = F_FONT_SIZE / (float)font_metrics.designUnitsPerEm;
+  f32 ascent  = font_metrics.ascent * scale;
+  f32 descent = font_metrics.descent * scale;
+  
+  u32 padding = 2;
+  f32 lsb     = (f32)glyph_metrics.leftSideBearing * scale;
+  f32 tsb     = (f32)glyph_metrics.topSideBearing * scale;
+  f32 bsb     = (f32)glyph_metrics.bottomSideBearing * scale;
+  f32 advance = (f32)glyph_metrics.advanceWidth * scale;
+  f32 glyph_w = (f32)(glyph_metrics.advanceWidth - 
+                      glyph_metrics.leftSideBearing - 
+                      glyph_metrics.rightSideBearing) * scale;
+  f32 glyph_h = (f32)(font_metrics.ascent + font_metrics.descent) * scale - tsb - bsb;
+  
+  u32 padded_w = (u32)ceilf(glyph_w) + (padding * 2);
+  u32 padded_h = (u32)ceilf(glyph_h) + (padding * 2);
+  
+  F_Atlas *atlas = f_state->atlas;
+  if(f_state->atlas_count > 1)
+  {
+    // if there are more atlases, get the latest atlas
+    // TODO(nb): more flexible
+    while(atlas->next != NULL)
+    {
+      atlas = atlas->next;
+    }
+  }
+  // nb: shelf packing logic
+  if(atlas->shelf_x + padded_w > F_ATLAS_SIZE)
+  {
+    atlas->shelf_x = 0;
+    atlas->shelf_y += atlas->shelf_h;
+    atlas->shelf_h = 0;
+  }
+  if(atlas->shelf_y + padded_h > F_ATLAS_SIZE)
+  {
+    // TODO(nb): atlas is full, allocate a new one
+    __debugbreak();
+    return; 
+  }
+  if(padded_h > atlas->shelf_h)
+  {
+    atlas->shelf_h = padded_h;
+  }
+  u32 current_x = atlas->shelf_x;
+  u32 current_y = atlas->shelf_y;
+  
+  //- nb: Store in map
+  // Find the latest item in the bucket, then insert another item past it
+  u32 bucket_idx = codepoint & (F_GLYPH_MAP_SIZE - 1);
+  F_GlyphNode *tmp = &f_state->glyph_map[bucket_idx];
+  while(tmp)
+  {
+    if(tmp->codepoint != 0)
+    {
+      // nb: slot is used
+      tmp = tmp->next;
+    }
+  }
+  
+  // nb: insert a new element
+  F_GlyphNode *node = (F_GlyphNode*)arena_push(f_state->arena, sizeof(F_GlyphNode));
+  tmp->next = node;
+  
+  F_GlyphMetrics *metrics = &node->glyph_metrics;
+  const f32 uv_size = 1.0f / F_ATLAS_SIZE;
+  metrics->left_bearing = roundf(lsb - padding);
+  metrics->top_bearing  = roundf(tsb - padding);
+  metrics->advance      = advance;
+  metrics->width        = padded_w;
+  metrics->height       = padded_h;
+  metrics->u0           = (f32)current_x * uv_size;
+  metrics->v0           = (f32)current_y * uv_size;
+  metrics->u1           = (f32)(current_x + padded_w) * uv_size;
+  metrics->v1           = (f32)(current_y + padded_h) * uv_size;
+  
 }

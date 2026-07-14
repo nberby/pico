@@ -271,6 +271,8 @@ int WINAPI wWinMain(HINSTANCE hInstance,
     ShowWindow(hwnd, nCmdShow);
   }
   
+  f_get_glyph_metrics(97);
+  f_get_glyph_metrics(1010);
   
   ////////////////////////////////
   // nb: Magenta texture
@@ -301,8 +303,6 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       f_utf8_decode("猫", &codepoint);
       r_submit_batch(&idata, 1, texture);
       r_draw_texture(f_state->ascii_atlas, 0, 0);
-      f_get_glyph_metrics(97);
-      f_get_glyph_metrics(1010);
       ////////////////////////////////
       r_present();
       f_frame();

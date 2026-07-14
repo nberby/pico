@@ -23,16 +23,6 @@ struct F_GlyphMetrics
   s32 advance;
 };
 
-typedef struct F_Atlas F_Atlas;
-struct F_Atlas
-{
-  F_Atlas  *next;
-  R_Handle texture;
-  u32      shelf_x;
-  u32      shelf_y;
-  u32      shelf_h;
-};
-
 typedef struct F_GlyphNode F_GlyphNode;
 struct F_GlyphNode
 {
@@ -40,6 +30,17 @@ struct F_GlyphNode
   F_GlyphMetrics    glyph_metrics;
   u32               codepoint;     //key
   u32               atlas_idx;
+};
+
+typedef struct F_Atlas F_Atlas;
+struct F_Atlas
+{
+  F_Atlas  *next;
+  R_Handle texture;
+  u8       *cpu_buffer;
+  u32      shelf_x;
+  u32      shelf_y;
+  u32      shelf_h;
 };
 
 typedef struct F_State F_State;
@@ -59,9 +60,10 @@ struct F_State
   //- nb: Atlas
   // TODO(nb): create a system to chain atlas textures
   F_Atlas                   *atlas;
-  u32                       atlas_count;
+  u32                       atlas_count;  // current atlas count
+  // TODO(nb): atlas_idx for when wiping glyphs
   R_Handle                  ascii_atlas;
-  F_GlyphNode               glyph_map[1024];
+  F_GlyphNode               *glyph_map;
 };
 
 void f_init();
@@ -72,7 +74,8 @@ F_GlyphMetrics f_glyph_metrics[128];
 
 global F_State *f_state = {};
 
-internal F_Atlas *f_atlas_alloc();
+internal void f_atlas_alloc();
 internal u32 f_utf8_decode(const char *ptr, u32 *out_codepoint);
+internal void f_bake_single_glyph(u32 codepoint);
 internal F_GlyphMetrics f_get_glyph_metrics(u32 codepoint);
 #endif //FONT_H
