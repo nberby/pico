@@ -248,9 +248,10 @@ f_destroy()
   arena_release(f_state->arena);
 }
 
-internal void
+internal F_Atlas*
 f_atlas_alloc()
 {
+  OutputDebugString("Atlas allocated\n");
   F_Atlas *atlas = (F_Atlas*)arena_push(f_state->arena, sizeof(F_Atlas));
   {
     atlas->next = NULL;
@@ -277,6 +278,7 @@ f_atlas_alloc()
     tmp->next = atlas;
   }
   f_state->atlas_count++;
+  return atlas;
 }
 
 internal u32
@@ -387,9 +389,7 @@ f_bake_codepoint(u32 codepoint)
   }
   if(atlas->shelf_y + padded_h > F_ATLAS_SIZE)
   {
-    // TODO(nb): atlas is full, allocate a new one
-    __debugbreak();
-    return; 
+    atlas = f_atlas_alloc();
   }
   if(padded_h > atlas->shelf_h)
   {

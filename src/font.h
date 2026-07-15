@@ -7,7 +7,7 @@
 
 // nb: Constants
 #define F_ATLAS_SIZE     1024
-#define F_GLYPH_MAP_SIZE 32
+#define F_GLYPH_MAP_SIZE 256
 #define F_FONT_SIZE      48 * 96.0f / 72.0f
 
 typedef struct F_GlyphMetrics F_GlyphMetrics;
@@ -74,7 +74,7 @@ F_GlyphMetrics f_glyph_metrics[128];
 
 global F_State *f_state = {};
 
-internal void f_atlas_alloc();
+internal F_Atlas *f_atlas_alloc();
 internal u32 f_utf8_decode(const char *ptr, u32 *out_codepoint);
 internal void f_bake_codepoint(u32 codepoint);
 internal F_GlyphMetrics f_get_glyph_metrics(u32 codepoint);
