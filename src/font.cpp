@@ -223,7 +223,6 @@ f_init()
   system_collection->Release();
   
   f_atlas_alloc();
-  f_bake_single_glyph(97);
   font_bake_ascii_atlas();
 }
 
@@ -339,7 +338,7 @@ f_get_glyph_metrics(u32 codepoint)
 }
 
 internal void
-f_bake_single_glyph(u32 codepoint)
+f_bake_codepoint(u32 codepoint)
 {
   // nb: Get index
   u16 glyph_idx;
@@ -399,33 +398,109 @@ f_bake_single_glyph(u32 codepoint)
   u32 current_x = atlas->shelf_x;
   u32 current_y = atlas->shelf_y;
   
+  F_GlyphMetrics metrics = {};
+  const f32 uv_size    = 1.0f / F_ATLAS_SIZE;
+  metrics.left_bearing = roundf(lsb - padding);
+  metrics.top_bearing  = roundf(tsb - padding);
+  metrics.advance      = advance;
+  metrics.width        = padded_w;
+  metrics.height       = padded_h;
+  metrics.u0           = (f32)current_x * uv_size;
+  metrics.v0           = (f32)current_y * uv_size;
+  metrics.u1           = (f32)(current_x + padded_w) * uv_size;
+  metrics.v1           = (f32)(current_y + padded_h) * uv_size;
+  
   //- nb: Store in map
-  // Find the latest item in the bucket, then insert another item past it
+  // Find the last item in the bucket, then insert another item past it
   u32 bucket_idx = codepoint & (F_GLYPH_MAP_SIZE - 1);
-  F_GlyphNode *tmp = &f_state->glyph_map[bucket_idx];
-  while(tmp)
+  F_GlyphNode *node = &f_state->glyph_map[bucket_idx];
+  if(node->codepoint != 0)
   {
-    if(tmp->codepoint != 0)
+    while(node->next != NULL && node->codepoint != codepoint)
     {
-      // nb: slot is used
-      tmp = tmp->next;
+      node = node->next;
+    }
+    if(node->codepoint == codepoint) 
+    {
+      // NOTE(nb): Return if a duplicate is found. This works great for single font faces,
+      // but for more than one font face, the codepoint should be able to exist
+      // more than once. Create a system that lets the node differentiate between 
+      // different font faces.
+      return; 
+    }
+    // nb: insert a new element
+    F_GlyphNode *new_node = (F_GlyphNode*)arena_push(f_state->arena, sizeof(F_GlyphNode));
+    node->next = new_node;
+    node = new_node;
+  }
+  node->next = NULL;
+  node->codepoint = codepoint;
+  // TODO(nb): better atlas count system
+  node->atlas_idx = f_state->atlas_count - 1;
+  node->glyph_metrics = metrics;
+  
+  //- nb: Draw
+  HDC dc = f_state->bitmap_render_target->GetMemoryDC();
+  HBRUSH black_brush = CreateSolidBrush(RGB(0, 0, 0));
+  
+  RECT fill_rect = {0, 0, (LONG)padded_w, (LONG)padded_h};
+  FillRect(dc, &fill_rect, black_brush);
+  
+  DWRITE_GLYPH_RUN glyph_run = {};
+  glyph_run.fontFace         = f_state->font_face;
+  glyph_run.fontEmSize       = F_FONT_SIZE;
+  glyph_run.glyphCount       = 1;
+  glyph_run.glyphIndices     = &glyph_idx;
+  
+  f32 draw_x = padding - lsb;
+  f32 draw_y = padding + ascent - tsb;
+  RECT rect = {};
+  f_state->bitmap_render_target->DrawGlyphRun(draw_x, 
+                                              draw_y, 
+                                              DWRITE_MEASURING_MODE_NATURAL,
+                                              &glyph_run, 
+                                              f_state->base_rendering_params, 
+                                              0xFFFFFF, 
+                                              &rect);
+  DIBSECTION dib = {0};
+  HBITMAP bitmap = (HBITMAP)GetCurrentObject(dc, OBJ_BITMAP);
+  GetObject(bitmap, sizeof(dib), &dib);
+  u8 *src_pixels = (u8*)dib.dsBm.bmBits;
+  u32 src_pitch  = dib.dsBm.bmWidthBytes;
+  
+  Temp temp = temp_begin(f_state->frame_arena);
+  u8 *upload_buffer = (u8*)arena_push(temp.arena, padded_w * padded_h * 4);
+  
+  for(u32 y = 0; y < padded_h; y++)
+  {
+    for(u32 x = 0; x < padded_w; x++)
+    {
+      u8 *src_pixel = src_pixels + (y * src_pitch) + (x * 4);
+      u8 intensity  = src_pixel[0];
+      
+      // nb: write to cpu buffer
+      u32 atlas_idx = ((current_y + y) * F_ATLAS_SIZE + (current_x + x)) * 4;
+      atlas->cpu_buffer[atlas_idx + 0] = 255;
+      atlas->cpu_buffer[atlas_idx + 1] = 255;
+      atlas->cpu_buffer[atlas_idx + 2] = 255;
+      atlas->cpu_buffer[atlas_idx + 3] = intensity;
+      
+      // nb: write to buffer for GPU upload
+      u32 upload_idx = (y * padded_w + x) * 4;
+      upload_buffer[upload_idx + 0] = 255;
+      upload_buffer[upload_idx + 1] = 255;
+      upload_buffer[upload_idx + 2] = 255;
+      upload_buffer[upload_idx + 3] = intensity;
     }
   }
   
-  // nb: insert a new element
-  F_GlyphNode *node = (F_GlyphNode*)arena_push(f_state->arena, sizeof(F_GlyphNode));
-  tmp->next = node;
+  r_tex2d_update_subregion(atlas->texture, 
+                           current_x, current_y, 
+                           padded_w, padded_h, 
+                           upload_buffer);
   
-  F_GlyphMetrics *metrics = &node->glyph_metrics;
-  const f32 uv_size = 1.0f / F_ATLAS_SIZE;
-  metrics->left_bearing = roundf(lsb - padding);
-  metrics->top_bearing  = roundf(tsb - padding);
-  metrics->advance      = advance;
-  metrics->width        = padded_w;
-  metrics->height       = padded_h;
-  metrics->u0           = (f32)current_x * uv_size;
-  metrics->v0           = (f32)current_y * uv_size;
-  metrics->u1           = (f32)(current_x + padded_w) * uv_size;
-  metrics->v1           = (f32)(current_y + padded_h) * uv_size;
+  atlas->shelf_x += padded_w;
   
+  DeleteObject(black_brush);
+  temp_end(temp);
 }

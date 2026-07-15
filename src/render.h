@@ -105,6 +105,9 @@ void r_clear(const float *color);
 void r_present();
 
 
+R_Handle r_tex2d_alloc(XMUINT2 size, void *data);
+void r_update_subregion(R_Handle, u32 x, u32 y, u32 w, u32 h, void *data);
+
 ////////////////////////////////
 //~ nb: Helper functions
 internal R_Tex2D *r_tex2d_from_handle(R_Handle handle);

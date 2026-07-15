@@ -270,10 +270,6 @@ int WINAPI wWinMain(HINSTANCE hInstance,
     // NOTE(nb): ShowWindow() issues a WM_SIZE event, which will create size dependant resources for us 
     ShowWindow(hwnd, nCmdShow);
   }
-  
-  f_get_glyph_metrics(97);
-  f_get_glyph_metrics(1010);
-  
   ////////////////////////////////
   // nb: Magenta texture
   unsigned char data[] = {
@@ -282,8 +278,14 @@ int WINAPI wWinMain(HINSTANCE hInstance,
     0xff, 0x00, 0xff, 0xff,
     0x00, 0x00, 0x00, 0xff
   };
-  R_Handle texture = r_tex2d_alloc({2, 2}, data);
+  R_Handle magenta_texture = r_tex2d_alloc({2, 2}, data);
   InstanceData idata = {{0, 0}, {100, 100}, {0.0f, 0.0f, 1.0f, 1.0f}};
+  ////////////////////////////////
+  u32 codepoint;
+  f_utf8_decode("猫", &codepoint);
+  f_bake_codepoint(codepoint);
+  f_bake_codepoint(97);
+  f_bake_codepoint(65);
   ////////////////////////////////
   
   MSG msg = {0};
@@ -299,10 +301,9 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       float colors[4] = {0.0f, 0.0f, 0.0f, 1.0f};
       r_clear(colors);
       ////////////////////////////////
-      u32 codepoint;
-      f_utf8_decode("猫", &codepoint);
-      r_submit_batch(&idata, 1, texture);
-      r_draw_texture(f_state->ascii_atlas, 0, 0);
+      r_submit_batch(&idata, 1, magenta_texture);
+      //r_draw_texture(f_state->ascii_atlas, 0, 0);
+      r_draw_texture(f_state->atlas->texture, 0, 0);
       ////////////////////////////////
       r_present();
       f_frame();
@@ -311,7 +312,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       WaitMessage();
     }
   }
-  r_tex2d_release(texture);
+  r_tex2d_release(magenta_texture);
   
   f_destroy();
   r_destroy();
