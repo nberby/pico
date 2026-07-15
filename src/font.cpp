@@ -174,9 +174,12 @@ f_draw_string(String8 string, f32 start_x, f32 start_y)
   
   InstanceData *instance_data = (InstanceData*)arena_push(f_state->frame_arena, sizeof(InstanceData) * string.size);
   
-  u32 instance_count = 0;
-  f32 cursor_x       = start_x;
-  u64 i              = 0;
+  u32 active_atlas_idx = 0;
+  R_Handle active_texture;
+  u32 batch_start_idx  = 0;
+  u32 instance_count   = 0;
+  f32 cursor_x         = start_x;
+  u64 i                = 0;
   while(i < string.size)
   {
     char *ptr = string.str + i;
@@ -193,6 +196,20 @@ f_draw_string(String8 string, f32 start_x, f32 start_y)
     {
       node = f_bake_codepoint(codepoint);
     }
+    
+    
+    if(instance_count > 0 && node->atlas_idx != active_atlas_idx)
+    {
+      u32 batch_size = instance_count - batch_start_idx;
+      r_submit_batch(&instance_data[batch_start_idx], batch_size, active_texture);
+      OutputDebugString("f_draw_string(): flushing batch\n");
+      // nb: start a new batch
+      batch_start_idx = instance_count;
+    }
+    
+    // TODO(nb): better batching
+    active_texture = node->atlas_texture;
+    active_atlas_idx = node->atlas_idx;
     
     F_GlyphMetrics glyph = node->glyph_metrics;
     f32 x = cursor_x + (f32)glyph.left_bearing;
@@ -212,7 +229,12 @@ f_draw_string(String8 string, f32 start_x, f32 start_y)
     cursor_x += (f32)glyph.advance;
     i += advance;
   }
-  r_submit_batch(instance_data, instance_count, f_state->atlas->texture);
+  if(instance_count > batch_start_idx)
+  {
+    u32 batch_size = instance_count - batch_start_idx;
+    r_submit_batch(&instance_data[batch_start_idx], batch_size, active_texture);
+  }
+  //r_submit_batch(instance_data, instance_count, f_state->atlas->texture);
   
 }
 
@@ -471,6 +493,8 @@ f_bake_codepoint(u32 codepoint)
   u32 current_x = atlas->shelf_x;
   u32 current_y = atlas->shelf_y;
   
+  node->atlas_texture = atlas->texture;
+  
   F_GlyphMetrics metrics = {};
   const f32 uv_size    = 1.0f / F_ATLAS_SIZE;
   metrics.left_bearing = roundf(lsb - padding);
@@ -510,6 +534,7 @@ f_bake_codepoint(u32 codepoint)
   node->codepoint = codepoint;
   // TODO(nb): better atlas count system
   node->atlas_idx = f_state->atlas_count - 1;
+  node->atlas_texture = atlas->texture;
   node->glyph_metrics = metrics;
   
   //- nb: Draw

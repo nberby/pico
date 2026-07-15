@@ -687,6 +687,12 @@ r_draw_texture(R_Handle texture, f32 x, f32 y)
   r_submit_batch(&instance_data, 1, texture);
 }
 
+internal int
+r_handle_compare(R_Handle h1, R_Handle h2)
+{
+  return r_tex2d_from_handle(h1) == r_tex2d_from_handle(h2);
+}
+
 internal R_Tex2D *
 r_tex2d_from_handle(R_Handle handle)
 {

@@ -8,7 +8,7 @@
 // nb: Constants
 #define F_ATLAS_SIZE     512
 #define F_GLYPH_MAP_SIZE 256
-#define F_FONT_SIZE      48 * 96.0f / 72.0f
+#define F_FONT_SIZE      24 * 96.0f / 72.0f
 
 typedef struct F_GlyphMetrics F_GlyphMetrics;
 struct F_GlyphMetrics
@@ -30,6 +30,8 @@ struct F_GlyphNode
   F_GlyphNode       *next;
   F_GlyphMetrics    glyph_metrics;
   u32               codepoint;     //key
+  
+  R_Handle          atlas_texture;
   u32               atlas_idx;
 };
 
