@@ -157,7 +157,7 @@ r_destroy()
 void
 r_create_device_resources()
 {
-  OutputDebugString("CreateDeviceResources\n");
+  OutputDebugString("r_create_device_resources()\n");
   u32 creation_flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
 #ifdef _DEBUG
   creation_flags |= D3D11_CREATE_DEVICE_DEBUG;
@@ -451,7 +451,7 @@ r_create_device_resources()
 void
 r_create_window_size_dependent_resources()
 {
-  OutputDebugString("CreateWindowSizeDependentResources\n");
+  OutputDebugString("r_create_window_size_dependent_resources()\n");
   Assert(r_state->hwnd);
   
   r_state->context->OMSetRenderTargets(0, NULL, NULL);
@@ -471,9 +471,9 @@ r_create_window_size_dependent_resources()
     if(hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET)
     {
 #ifdef _DEBUG
-      char buff[64];
+      char buff[128];
       u32 reason = (hr == DXGI_ERROR_DEVICE_REMOVED) ? r_state->device->GetDeviceRemovedReason() : hr;
-      sprintf_s(buff, sizeof(buff), "Device Lost on ResizeBuffers: Reason code 0x%08X\n", reason);
+      sprintf_s(buff, sizeof(buff), "r_create_window_size_dependent_resources(): Device Lost on ResizeBuffers: Reason code 0x%08X\n", reason);
       OutputDebugString(buff);
 #endif
       // If the device was removed for any reason, a new device and swap chain will need to be created
@@ -614,7 +614,7 @@ r_present()
 #ifdef _DEBUG
     char buff[64];
     u32 reason = (hr == DXGI_ERROR_DEVICE_REMOVED) ? r_state->device->GetDeviceRemovedReason() : hr;
-    sprintf_s(buff, sizeof(buff), "Device Lost on ResizeBuffers: Reason code 0x%08X\n", reason);
+    sprintf_s(buff, sizeof(buff), "r_present(): Device Lost on ResizeBuffers: Reason code 0x%08X\n", reason);
     OutputDebugString(buff);
 #endif
     // If the device was removed for any reason, a new device and swap chain will need to be created

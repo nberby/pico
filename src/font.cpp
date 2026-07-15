@@ -223,7 +223,7 @@ f_init()
   system_collection->Release();
   
   f_atlas_alloc();
-  font_bake_ascii_atlas();
+  //font_bake_ascii_atlas();
 }
 
 void
@@ -251,7 +251,7 @@ f_destroy()
 internal F_Atlas*
 f_atlas_alloc()
 {
-  OutputDebugString("Atlas allocated\n");
+  OutputDebugString("f_atlas_alloc(): Atlas allocated\n");
   F_Atlas *atlas = (F_Atlas*)arena_push(f_state->arena, sizeof(F_Atlas));
   {
     atlas->next = NULL;
@@ -310,6 +310,22 @@ f_utf8_decode(const char *ptr, u32 *out_codepoint)
   return 1;
 }
 
+internal F_GlyphNode*
+f_get_glyph_node(u32 codepoint)
+{
+  u32 bucket_idx = codepoint & (F_GLYPH_MAP_SIZE - 1);
+  F_GlyphNode *node = &f_state->glyph_map[bucket_idx];
+  while(node)
+  {
+    if(node->codepoint == codepoint)
+    {
+      return node;
+    }
+    node = node->next;
+  }
+  return &f_glyph_node_nil;
+}
+
 internal F_GlyphMetrics
 f_get_glyph_metrics(u32 codepoint)
 {
@@ -342,6 +358,12 @@ f_get_glyph_metrics(u32 codepoint)
 internal void
 f_bake_codepoint(u32 codepoint)
 {
+  F_GlyphNode *node = f_get_glyph_node(codepoint);
+  if(node->codepoint == codepoint)
+  {
+    OutputDebugString("f_bake_codepoint(): Glyph already baked\n");
+    return;
+  }
   // nb: Get index
   u16 glyph_idx;
   f_state->font_face->GetGlyphIndices(&codepoint, 1, &glyph_idx);
@@ -371,14 +393,11 @@ f_bake_codepoint(u32 codepoint)
   u32 padded_h = (u32)ceilf(glyph_h) + (padding * 2);
   
   F_Atlas *atlas = f_state->atlas;
-  if(f_state->atlas_count > 1)
+  // if there are more atlases, get the latest atlas
+  // TODO(nb): more flexible
+  while(atlas->next != NULL)
   {
-    // if there are more atlases, get the latest atlas
-    // TODO(nb): more flexible
-    while(atlas->next != NULL)
-    {
-      atlas = atlas->next;
-    }
+    atlas = atlas->next;
   }
   // nb: shelf packing logic
   if(atlas->shelf_x + padded_w > F_ATLAS_SIZE)
@@ -413,7 +432,7 @@ f_bake_codepoint(u32 codepoint)
   //- nb: Store in map
   // Find the last item in the bucket, then insert another item past it
   u32 bucket_idx = codepoint & (F_GLYPH_MAP_SIZE - 1);
-  F_GlyphNode *node = &f_state->glyph_map[bucket_idx];
+  node = &f_state->glyph_map[bucket_idx];
   if(node->codepoint != 0)
   {
     while(node->next != NULL && node->codepoint != codepoint)
@@ -503,4 +522,27 @@ f_bake_codepoint(u32 codepoint)
   
   DeleteObject(black_brush);
   temp_end(temp);
+}
+
+internal void
+f_bake_string(String8 string)
+{
+  u64 i = 0;
+  while (i < string.size)
+  {
+    char*ptr = string.str + i;
+    
+    u32 codepoint;
+    u32 advance = f_utf8_decode(ptr, &codepoint);
+    
+    // nb: if we get an invalid advance somehow, increment by 1 to avoid 
+    // getting stuck
+    if(advance == 0)
+    {
+      advance = 1; 
+    }
+    
+    f_bake_codepoint(codepoint);
+    i += advance;
+  }
 }
