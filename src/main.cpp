@@ -285,6 +285,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
   f_utf8_decode("猫", &codepoint);
   f_bake_codepoint(codepoint);
   f_bake_codepoint(65);
+  f_bake_codepoint(97);
   ////////////////////////////////
   
   MSG msg = {0};
@@ -301,13 +302,12 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       r_clear(colors);
       ////////////////////////////////
       r_submit_batch(&idata, 1, magenta_texture);
-      f_bake_codepoint(97);
       //r_draw_texture(f_state->ascii_atlas, 0, 0);
       //r_draw_texture(f_state->atlas->texture, 0, 0);
       F_Atlas *atlas = f_state->atlas;
       for(u32 idx = 0; atlas != NULL; idx++)
       {
-        r_draw_texture(atlas->texture, idx * 256, 0);
+        r_draw_texture(atlas->texture, idx * F_ATLAS_SIZE, 0);
         atlas = atlas->next;
       }
       

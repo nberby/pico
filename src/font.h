@@ -6,7 +6,7 @@
 #include <dwrite_3.h>
 
 // nb: Constants
-#define F_ATLAS_SIZE     1024
+#define F_ATLAS_SIZE     512
 #define F_GLYPH_MAP_SIZE 256
 #define F_FONT_SIZE      48 * 96.0f / 72.0f
 

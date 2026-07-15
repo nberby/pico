@@ -765,14 +765,13 @@ r_tex2d_update_subregion(R_Handle handle,
                          const void *pixel_data)
 {
   R_Tex2D *gpu_texture = r_tex2d_from_handle(handle);
-  // If there's nothing to update, bail early to prevent API warnings
-  if (width == 0 || height == 0 || pixel_data == nullptr)
+  // nb: skip if there's nothing to update
+  if (width == 0 || height == 0 || pixel_data == NULL)
   {
     return;
   }
   
-  // 1. Define the destination box inside the texture atlas.
-  // DX11 uses a 3D box even for 2D textures. Z-axis goes from 0 to 1.
+  // nb: define destination box
   D3D11_BOX dest_box = {0};
   dest_box.left   = x;
   dest_box.right  = x + width;
@@ -781,24 +780,19 @@ r_tex2d_update_subregion(R_Handle handle,
   dest_box.front  = 0;
   dest_box.back   = 1;
   
-  // 2. Calculate the row pitch.
-  // For an RGBA8 texture (4 bytes per pixel), this is the width of the 
-  // update block in bytes.
+  // nb: widht of update block in bytes
   u32 bytes_per_pixel = 4;
   u32 row_pitch = width * bytes_per_pixel;
-  
-  // Depth pitch is only used for 3D volume textures, so we leave it at 0.
+  // nb: 2D texture doesn't care about depth
   u32 depth_pitch = 0; 
   
-  // 3. Perform the copy.
-  // Parameter 2 (0) is the mipmap slice. Since we are updating a dynamic 
-  // font atlas, we target mip 0.
+  // NOTE(nb): will crash if the update region is larger than the texture
   r_state->context->UpdateSubresource(gpu_texture->texture, 
-                                      0,          // Mip slice
-                                      &dest_box,  // Destination region inside the texture
-                                      pixel_data, // Pointer to the CPU source pixels
-                                      row_pitch,  // Stride of a single row of the source pixels
-                                      depth_pitch // Stride of a single depth slice (unused here)
+                                      0,          // mipmap slice
+                                      &dest_box,  
+                                      pixel_data, 
+                                      row_pitch,  // stride of a single row of the pixels
+                                      depth_pitch // stride of a single depth slice
                                       );
 }
 
