@@ -71,6 +71,8 @@ void f_init();
 void f_destroy();
 void f_frame();
 
+void f_draw_string(String8 string, f32 x, f32 y);
+
 F_GlyphMetrics f_glyph_metrics[128];
 
 global F_State *f_state = {};
@@ -78,8 +80,8 @@ global F_GlyphNode f_glyph_node_nil = {&f_glyph_node_nil};
 
 internal F_Atlas *f_atlas_alloc();
 internal u32 f_utf8_decode(const char *ptr, u32 *out_codepoint);
-internal void f_bake_codepoint(u32 codepoint);
 internal void f_bake_string(String8 string);
+internal F_GlyphNode *f_bake_codepoint(u32 codepoint);
 internal F_GlyphNode *f_get_glyph_node(u32 codepoint);
 internal F_GlyphMetrics f_get_glyph_metrics(u32 codepoint);
 #endif //FONT_H

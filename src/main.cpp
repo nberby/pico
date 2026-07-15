@@ -48,6 +48,8 @@ struct String8
 #define str8_lit(str) String8{str, sizeof(str) - 1} 
 #define String(str) str8_lit(str)
 
+global bool test_mode = false;
+
 ////////////////////////////////
 //~ nb: Arena
 typedef struct Arena Arena;
@@ -162,6 +164,10 @@ LRESULT CALLBACK WndProc(HWND hwnd,
     if(wParam == VK_ESCAPE)
     {
       PostQuitMessage(0);
+    }
+    if(wParam == VK_SPACE)
+    {
+      test_mode = !test_mode;
     }
     break;
     
@@ -290,8 +296,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
   f_bake_codepoint(97);
 #endif
   
-  f_bake_string(String("This is a test string"));
-  f_bake_string(String("The system only rasterizes the characters I need, and it does so dynamically."));
+  //f_bake_string(String("The system only rasterizes the characters I need, and it does so dynamically."));
   ////////////////////////////////
   
   MSG msg = {0};
@@ -316,6 +321,9 @@ int WINAPI wWinMain(HINSTANCE hInstance,
         r_draw_texture(atlas->texture, idx * F_ATLAS_SIZE, 0);
         atlas = atlas->next;
       }
+      //f_draw_string(String("TTTTTTTTTTTTTTTTTTTTTTT"), 100, 100);
+      if(test_mode)
+        f_draw_string(String("The quick brown fox jumps over the lazy dog"), 100, 200);
       
       ////////////////////////////////
       r_present();

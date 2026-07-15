@@ -158,9 +158,62 @@ draw_ascii_text(const char *str, f32 start_x, f32 start_y)
   r_submit_batch(instance_data, len, f_state->ascii_atlas);
 }
 
-void f_frame()
+void 
+f_frame()
 {
   arena_clear(f_state->frame_arena);
+}
+
+void
+f_draw_string(String8 string, f32 start_x, f32 start_y)
+{
+  if(string.size == 0 || string.str == NULL)
+  {
+    return;
+  }
+  
+  InstanceData *instance_data = (InstanceData*)arena_push(f_state->frame_arena, sizeof(InstanceData) * string.size);
+  
+  u32 instance_count = 0;
+  f32 cursor_x       = start_x;
+  u64 i              = 0;
+  while(i < string.size)
+  {
+    char *ptr = string.str + i;
+    u32 codepoint;
+    u32 advance = f_utf8_decode(ptr, &codepoint);
+    if(advance == 0)
+    {
+      advance += 1;
+    }
+    
+    // TODO(nb): f_insert_or_get_glyph_node();
+    F_GlyphNode *node = f_get_glyph_node(codepoint);
+    if(node->codepoint != codepoint)
+    {
+      node = f_bake_codepoint(codepoint);
+    }
+    
+    F_GlyphMetrics glyph = node->glyph_metrics;
+    f32 x = cursor_x + (f32)glyph.left_bearing;
+    f32 y = start_y + (f32)glyph.top_bearing;
+    f32 uv_w = glyph.u1 - glyph.u0;
+    f32 uv_h = glyph.v1 - glyph.v0;
+    
+    instance_data[instance_count] = 
+    {
+      {x, y},
+      {(f32)glyph.width, (f32)glyph.height}, 
+      {glyph.u0, glyph.v0, uv_w, uv_h}
+    };
+    
+    //instance_data[instance_count].texture_id = node->atlas_idx;
+    instance_count++;
+    cursor_x += (f32)glyph.advance;
+    i += advance;
+  }
+  r_submit_batch(instance_data, instance_count, f_state->atlas->texture);
+  
 }
 
 void 
@@ -281,6 +334,7 @@ f_atlas_alloc()
   return atlas;
 }
 
+// NOTE(nb): does this work for all 4 bytes?
 internal u32
 f_utf8_decode(const char *ptr, u32 *out_codepoint)
 {
@@ -355,14 +409,14 @@ f_get_glyph_metrics(u32 codepoint)
   return metrics;
 }
 
-internal void
+internal F_GlyphNode *
 f_bake_codepoint(u32 codepoint)
 {
   F_GlyphNode *node = f_get_glyph_node(codepoint);
   if(node->codepoint == codepoint)
   {
-    OutputDebugString("f_bake_codepoint(): Glyph already baked\n");
-    return;
+    //OutputDebugString("f_bake_codepoint(): Glyph already baked\n");
+    return node;
   }
   // nb: Get index
   u16 glyph_idx;
@@ -445,7 +499,7 @@ f_bake_codepoint(u32 codepoint)
       // but for more than one font face, the codepoint should be able to exist
       // more than once. Create a system that lets the node differentiate between 
       // different font faces.
-      return; 
+      return node; 
     }
     // nb: insert a new element
     F_GlyphNode *new_node = (F_GlyphNode*)arena_push(f_state->arena, sizeof(F_GlyphNode));
@@ -522,15 +576,16 @@ f_bake_codepoint(u32 codepoint)
   
   DeleteObject(black_brush);
   temp_end(temp);
+  return node;
 }
 
 internal void
 f_bake_string(String8 string)
 {
   u64 i = 0;
-  while (i < string.size)
+  while(i < string.size)
   {
-    char*ptr = string.str + i;
+    char *ptr = string.str + i;
     
     u32 codepoint;
     u32 advance = f_utf8_decode(ptr, &codepoint);
