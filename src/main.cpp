@@ -238,7 +238,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
 {
   UNREFERENCED_PARAMETER(hPrevInstance);
   UNREFERENCED_PARAMETER(pCmdLine);
-  const char *class_name = "D3D11Project";
+  const char *class_name = "pico";
   
   ////////////////////////////////
   //- nb: Game Creation
@@ -286,12 +286,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
   };
   R_Handle magenta_texture = r_tex2d_alloc({2, 2}, data);
   InstanceData idata = {{0, 0}, {100, 100}, {0.0f, 0.0f, 1.0f, 1.0f}};
-  f_bake_string(String("this is a tsring"));
   ////////////////////////////////
-  
-  //f_bake_string(String("The system only rasterizes the characters I need, and it does so dynamically."));
-  ////////////////////////////////
-  
   MSG msg = {0};
   while(msg.message != WM_QUIT)
   {
@@ -306,8 +301,6 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       r_clear(colors);
       ////////////////////////////////
       r_submit_batch(&idata, 1, magenta_texture);
-      //r_draw_texture(f_state->ascii_atlas, 0, 0);
-      //r_draw_texture(f_state->atlas->texture, 0, 0);
       F_Atlas *atlas = f_state->atlas;
       for(u32 idx = 0; atlas != NULL; idx++)
       {
