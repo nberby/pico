@@ -316,7 +316,9 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       }
       //f_draw_string(String("TTTTTTTTTTTTTTTTTTTTTTT"), 100, 100);
       if(test_mode)
+      {
         f_draw_string(String("The quick brown fox jumps over the lazy dog"), 100, 200);
+      }
       
       ////////////////////////////////
       r_present();

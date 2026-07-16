@@ -13,6 +13,8 @@ using DirectX::XMINT2;
 using DirectX::XMUINT2;
 using DirectX::XMMATRIX;
 
+#define R_MAX_INSTANCE_DATA_COUNT 2048
+
 typedef struct InstanceData InstanceData;
 struct InstanceData
 {

@@ -35,9 +35,7 @@ f_draw_string(String8 string, f32 start_x, f32 start_y)
       advance += 1;
     }
     
-    // TODO(nb): f_insert_or_get_glyph_node();
     F_GlyphNode *node = f_insert_or_get_glyph(codepoint, NULL);
-    
     if(instance_count > 0 && node->atlas_idx != active_atlas_idx)
     {
       u32 batch_size = instance_count - batch_start_idx;
@@ -47,7 +45,8 @@ f_draw_string(String8 string, f32 start_x, f32 start_y)
       batch_start_idx = instance_count;
     }
     
-    // TODO(nb): better batching
+    // TODO(nb): Better batching. We are currently storing
+    // both the texture AND an atlas id
     active_texture = node->atlas_texture;
     active_atlas_idx = node->atlas_idx;
     
@@ -78,6 +77,7 @@ f_draw_string(String8 string, f32 start_x, f32 start_y)
   
 }
 
+// TODO(nb): CJK support
 void 
 f_init()
 {
@@ -86,8 +86,7 @@ f_init()
   f_state = (F_State*)arena_push(arena, sizeof(F_State));
   f_state->arena = arena;
   f_state->frame_arena = arena_alloc();
-  // TODO(nb): separate memory container for the hash map
-  // hash_map_arena
+  // NOTE(nb): separate arena for the glyphs?
   f_state->glyph_map = (F_GlyphNode**)arena_push(arena, sizeof(F_GlyphNode*) * F_GLYPH_MAP_SIZE);
   
   //- nb: Create factory
@@ -117,6 +116,7 @@ f_init()
   // nb: Font fallback
   if(!exists) 
   {
+    OutputDebugString("f_init(): Using fallback font\n");
     index = 0; 
   }
   
@@ -246,7 +246,6 @@ internal F_GlyphNode *
 f_insert_or_get_glyph(u32 codepoint, bool *inserted)
 {
   u32 bucket_idx = codepoint & (F_GLYPH_MAP_SIZE - 1);
-  F_GlyphNode *node = f_state->glyph_map[bucket_idx];
   F_GlyphNode **curr = &f_state->glyph_map[bucket_idx];
   
   // nb: if bucket is not empty, traverse it
@@ -264,16 +263,16 @@ f_insert_or_get_glyph(u32 codepoint, bool *inserted)
   }
   
   // nb: no hits, bake it and insert
-  F_GlyphNode *new_node = (F_GlyphNode*)arena_push(f_state->arena, sizeof(F_GlyphNode));
-  new_node->next = NULL;
-  new_node->codepoint = codepoint;
-  f_bake_glyph(new_node);
-  *curr = new_node;
+  F_GlyphNode *node = (F_GlyphNode*)arena_push(f_state->arena, sizeof(F_GlyphNode));
+  node->next = NULL;
+  node->codepoint = codepoint;
+  f_bake_glyph(node);
+  *curr = node;
   if(inserted != NULL)
   {
     *inserted = true;
   }
-  return new_node;
+  return node;
 }
 
 // TODO(nb): multiple entries per codepoint, allows for different fonts etc.
@@ -283,6 +282,10 @@ f_bake_glyph(F_GlyphNode *node)
   // nb: Get index
   u16 glyph_idx;
   f_state->font_face->GetGlyphIndices(&node->codepoint, 1, &glyph_idx);
+  if(glyph_idx == 0)
+  {
+    OutputDebugString("f_bake_glyph(): Failed to get glyph index\n");
+  }
   
   // nb: Get metrics
   DWRITE_GLYPH_METRICS glyph_metrics;
@@ -310,7 +313,7 @@ f_bake_glyph(F_GlyphNode *node)
   
   F_Atlas *atlas = f_state->atlas;
   // if there are more atlases, get the latest atlas
-  // TODO(nb): more flexible
+  // TODO(nb): make more flexible?
   while(atlas->next != NULL)
   {
     atlas = atlas->next;

@@ -437,7 +437,8 @@ r_create_device_resources()
     {
       D3D11_BUFFER_DESC desc = {0};
       {
-        desc.ByteWidth      = sizeof(InstanceData) * 30*16 * 100; // TODO(nb): update instance buffer at will?
+        // TODO(nb): update instance buffer size at will?
+        desc.ByteWidth      = sizeof(InstanceData) * R_MAX_INSTANCE_DATA_COUNT; 
         desc.Usage          = D3D11_USAGE_DYNAMIC;
         desc.BindFlags      = D3D11_BIND_VERTEX_BUFFER;
         desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
