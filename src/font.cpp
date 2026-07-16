@@ -138,7 +138,6 @@ f_init()
   system_collection->Release();
   
   f_atlas_alloc();
-  //font_bake_ascii_atlas();
 }
 
 void
