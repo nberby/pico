@@ -3,161 +3,6 @@
 #pragma comment(lib, "gdi32")
 #pragma comment(lib, "dwrite")
 
-internal void
-font_bake_ascii_atlas()
-{
-  const u8 text[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz 1234567890!-_/\\':;,.+-=*%";
-  const u32 count = sizeof(text) / sizeof(text[0]) - 1;
-  
-  u8 *atlas_buffer = (u8*)arena_push(f_state->arena, F_ATLAS_SIZE * F_ATLAS_SIZE * 4);
-  Temp temp = temp_begin(f_state->frame_arena);
-  u32 *codepoints = (u32*)arena_push(temp.arena, sizeof(u32) * count);
-  for(u32 i = 0; i < count; i++)
-  {
-    codepoints[i] = text[i];
-  }
-  
-  u16 *glyph_idx = (u16*)arena_push(temp.arena, sizeof(u16) * count);
-  f_state->font_face->GetGlyphIndices(codepoints, count, glyph_idx);
-  
-  DWRITE_GLYPH_METRICS *glyph_metrics =  (DWRITE_GLYPH_METRICS*)arena_push(temp.arena, sizeof(DWRITE_GLYPH_METRICS) * count);
-  f_state->font_face->GetDesignGlyphMetrics(glyph_idx, count, glyph_metrics);
-  
-  DWRITE_FONT_METRICS font_metrics = {0};
-  f_state->font_face->GetMetrics(&font_metrics);
-  
-  f32 scale = F_FONT_SIZE / (float)font_metrics.designUnitsPerEm;
-  f32 ascent  = font_metrics.ascent * scale;
-  f32 descent = font_metrics.descent * scale;
-  
-  HDC dc = f_state->bitmap_render_target->GetMemoryDC();
-  HBRUSH black_brush = CreateSolidBrush(RGB(0, 0, 0));
-  DIBSECTION dib = {0};
-  HBITMAP bitmap = (HBITMAP)GetCurrentObject(dc, OBJ_BITMAP);
-  GetObject(bitmap, sizeof(dib), &dib);
-  u8 *src_pixels = (u8*)dib.dsBm.bmBits;
-  u32 src_pitch  = dib.dsBm.bmWidthBytes;
-  
-  // TODO(nb): store in atlas struct for multiple atlases
-  u32 shelf_x = 0;
-  u32 shelf_y = 0;
-  u32 shelf_h = 0;
-  u32 padding = 2;
-  for(u32 i = 0; i < count; i++)
-  {
-    // if (is_cached(glyph_idx[i])) continue;
-    
-    f32 lsb     = (f32)glyph_metrics[i].leftSideBearing * scale;
-    f32 tsb     = (f32)glyph_metrics[i].topSideBearing * scale;
-    f32 bsb     = (f32)glyph_metrics[i].bottomSideBearing * scale;
-    f32 advance = (f32)glyph_metrics[i].advanceWidth * scale;
-    f32 glyph_w = (f32)(glyph_metrics[i].advanceWidth - 
-                        glyph_metrics[i].leftSideBearing - 
-                        glyph_metrics[i].rightSideBearing) * scale;
-    f32 glyph_h = (f32)(font_metrics.ascent + font_metrics.descent) * scale - tsb - bsb;
-    u32 padded_w  = (u32)ceilf(glyph_w)  + (padding * 2);
-    u32 padded_h  = (u32)ceilf(glyph_h)  + (padding * 2);
-    
-    if(shelf_x + padded_w > F_ATLAS_SIZE)
-    {
-      shelf_x = 0;
-      shelf_y += shelf_h;
-      shelf_h = 0;
-    }
-    if(shelf_y + padded_h > F_ATLAS_SIZE)
-    {
-      // TODO(nb): atlas is full, create a new one
-      //__debugbreak();
-      break;
-    }
-    if(padded_h > shelf_h)
-    {
-      shelf_h = padded_h;
-    }
-    // nb: store metrics
-    const f32 uv_size = 1.0f / F_ATLAS_SIZE;
-    f_glyph_metrics[text[i]].left_bearing = roundf(lsb - padding);
-    f_glyph_metrics[text[i]].top_bearing  = roundf(tsb - padding);
-    f_glyph_metrics[text[i]].advance      = advance;
-    f_glyph_metrics[text[i]].width        = padded_w;
-    f_glyph_metrics[text[i]].height       = padded_h;
-    f_glyph_metrics[text[i]].u0           = (f32)shelf_x * uv_size;
-    f_glyph_metrics[text[i]].v0           = (f32)shelf_y * uv_size;
-    f_glyph_metrics[text[i]].u1           = (f32)(shelf_x + padded_w) * uv_size;
-    f_glyph_metrics[text[i]].v1           = (f32)(shelf_y + padded_h) * uv_size;
-    
-    ////////////////////////////////
-    RECT fill_rect = {0, 0, (LONG)padded_w, (LONG)padded_h};
-    FillRect(dc, &fill_rect, black_brush);
-    DWRITE_GLYPH_RUN glyph_run = {0};
-    {
-      glyph_run.fontFace = f_state->font_face;
-      glyph_run.fontEmSize = F_FONT_SIZE;
-      glyph_run.glyphCount = 1;
-      glyph_run.glyphIndices = &glyph_idx[i];
-    }
-    f32 draw_x = padding - lsb;
-    f32 draw_y = padding + ascent - tsb;
-    RECT rect = {0};
-    f_state->bitmap_render_target->DrawGlyphRun(draw_x,
-                                                draw_y,
-                                                DWRITE_MEASURING_MODE_NATURAL,
-                                                &glyph_run,
-                                                f_state->base_rendering_params,
-                                                0xFFFFFF,
-                                                &rect);
-    for(u32 y = 0; y < padded_h; y++)
-    {
-      for(u32 x = 0; x < padded_w; x++)
-      {
-        u8 *src_pixel = src_pixels + (y * src_pitch) + (x * 4);
-        u8 intensity = src_pixel[0];
-        u32 atlas_idx = ((shelf_y + y) * F_ATLAS_SIZE + (shelf_x + x)) * 4;
-        atlas_buffer[atlas_idx + 0] = 255;
-        atlas_buffer[atlas_idx + 1] = 255;
-        atlas_buffer[atlas_idx + 2] = 255;
-        atlas_buffer[atlas_idx + 3] = intensity;
-      }
-    }
-    shelf_x += padded_w;
-  }
-  
-  DeleteObject(black_brush);
-  temp_end(temp);
-  
-  // Update the GPU texture with the new buffer contents
-  R_Handle handle = r_tex2d_alloc({F_ATLAS_SIZE, F_ATLAS_SIZE}, atlas_buffer);
-  f_state->ascii_atlas = handle;
-}
-
-
-// NOTE(nb): very cude, dont use this
-void
-draw_ascii_text(const char *str, f32 start_x, f32 start_y)
-{
-  u32 len = strlen(str);
-  InstanceData *instance_data = (InstanceData*)arena_push(f_state->frame_arena, sizeof(InstanceData) * len);
-  
-  f32 cursor_x = start_x;
-  for(int i = 0; str[i] != '\0'; i++)
-  {
-    F_GlyphMetrics *glyph = &f_glyph_metrics[str[i]];
-    f32 x = cursor_x + (f32)glyph->left_bearing;
-    f32 y = start_y + (f32)glyph->top_bearing;
-    f32 uv_w = glyph->u1 - glyph->u0;
-    f32 uv_h = glyph->v1 - glyph->v0;
-    instance_data[i] = 
-    {
-      {x, y},
-      {(f32)glyph->width, (f32)glyph->height}, 
-      {glyph->u0, glyph->v0, uv_w, uv_h}
-    };
-    
-    cursor_x += (f32)glyph->advance;
-  }
-  r_submit_batch(instance_data, len, f_state->ascii_atlas);
-}
-
 void 
 f_frame()
 {
@@ -191,18 +36,13 @@ f_draw_string(String8 string, f32 start_x, f32 start_y)
     }
     
     // TODO(nb): f_insert_or_get_glyph_node();
-    F_GlyphNode *node = f_get_glyph_node(codepoint);
-    if(node->codepoint != codepoint)
-    {
-      node = f_bake_codepoint(codepoint);
-    }
-    
+    F_GlyphNode *node = f_insert_or_get_glyph(codepoint, NULL);
     
     if(instance_count > 0 && node->atlas_idx != active_atlas_idx)
     {
       u32 batch_size = instance_count - batch_start_idx;
       r_submit_batch(&instance_data[batch_start_idx], batch_size, active_texture);
-      OutputDebugString("f_draw_string(): flushing batch\n");
+      OutputDebugString("f_draw_string(): Flushing batch\n");
       // nb: start a new batch
       batch_start_idx = instance_count;
     }
@@ -248,7 +88,7 @@ f_init()
   f_state->frame_arena = arena_alloc();
   // TODO(nb): separate memory container for the hash map
   // hash_map_arena
-  f_state->glyph_map = (F_GlyphNode*)arena_push(arena, sizeof(F_GlyphNode) * F_GLYPH_MAP_SIZE);
+  f_state->glyph_map = (F_GlyphNode**)arena_push(arena, sizeof(F_GlyphNode*) * F_GLYPH_MAP_SIZE);
   
   //- nb: Create factory
   HRESULT hr = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,
@@ -386,12 +226,12 @@ f_utf8_decode(const char *ptr, u32 *out_codepoint)
   return 1;
 }
 
-internal F_GlyphNode*
-f_get_glyph_node(u32 codepoint)
+internal F_GlyphNode *
+f_get_glyph(u32 codepoint)
 {
   u32 bucket_idx = codepoint & (F_GLYPH_MAP_SIZE - 1);
-  F_GlyphNode *node = &f_state->glyph_map[bucket_idx];
-  while(node)
+  F_GlyphNode *node = f_state->glyph_map[bucket_idx];
+  while(node != NULL)
   {
     if(node->codepoint == codepoint)
     {
@@ -402,47 +242,47 @@ f_get_glyph_node(u32 codepoint)
   return &f_glyph_node_nil;
 }
 
-internal F_GlyphMetrics
-f_get_glyph_metrics(u32 codepoint)
+internal F_GlyphNode *
+f_insert_or_get_glyph(u32 codepoint, bool *inserted)
 {
   u32 bucket_idx = codepoint & (F_GLYPH_MAP_SIZE - 1);
-  F_GlyphNode node = f_state->glyph_map[bucket_idx];
-  if(node.codepoint == codepoint)
+  F_GlyphNode *node = f_state->glyph_map[bucket_idx];
+  F_GlyphNode **curr = &f_state->glyph_map[bucket_idx];
+  
+  // nb: if bucket is not empty, traverse it
+  while (*curr != NULL)
   {
-    // nb: cache hit: get it
-    OutputDebugString("Hit\n");
-  }else
-  {
-    // nb: cache miss: place it
-    OutputDebugString("Miss\n");
-    // f_rasterize_glyph();
-    u16 glyph_idx;
-    f_state->font_face->GetGlyphIndices(&codepoint, 1, &glyph_idx);
-    DWRITE_GLYPH_METRICS glyph_metrics = {};
-    f_state->font_face->GetDesignGlyphMetrics(&glyph_idx, 1, &glyph_metrics);
-    DWRITE_FONT_METRICS font_metrics = {};
-    f_state->font_face->GetMetrics(&font_metrics);
-    f32 scale = F_FONT_SIZE / (float) font_metrics.designUnitsPerEm;
-    f32 ascent = font_metrics.ascent * scale;
-    f32 descent = font_metrics.descent * scale;
-    
+    if ((*curr)->codepoint == codepoint)
+    {
+      if (inserted) 
+      {
+        *inserted = false;
+      }
+      return *curr;
+    }
+    curr = &(*curr)->next;
   }
-  F_GlyphMetrics metrics = {};
-  return metrics;
+  
+  // nb: no hits, bake it and insert
+  F_GlyphNode *new_node = (F_GlyphNode*)arena_push(f_state->arena, sizeof(F_GlyphNode));
+  new_node->next = NULL;
+  new_node->codepoint = codepoint;
+  f_bake_glyph(new_node);
+  *curr = new_node;
+  if(inserted != NULL)
+  {
+    *inserted = true;
+  }
+  return new_node;
 }
 
-internal F_GlyphNode *
-f_bake_codepoint(u32 codepoint)
+// TODO(nb): multiple entries per codepoint, allows for different fonts etc.
+internal void
+f_bake_glyph(F_GlyphNode *node)
 {
-  F_GlyphNode *node = f_get_glyph_node(codepoint);
-  if(node->codepoint == codepoint)
-  {
-    //OutputDebugString("f_bake_codepoint(): Glyph already baked\n");
-    return node;
-  }
   // nb: Get index
   u16 glyph_idx;
-  f_state->font_face->GetGlyphIndices(&codepoint, 1, &glyph_idx);
+  f_state->font_face->GetGlyphIndices(&node->codepoint, 1, &glyph_idx);
   
   // nb: Get metrics
   DWRITE_GLYPH_METRICS glyph_metrics;
@@ -493,8 +333,6 @@ f_bake_codepoint(u32 codepoint)
   u32 current_x = atlas->shelf_x;
   u32 current_y = atlas->shelf_y;
   
-  node->atlas_texture = atlas->texture;
-  
   F_GlyphMetrics metrics = {};
   const f32 uv_size    = 1.0f / F_ATLAS_SIZE;
   metrics.left_bearing = roundf(lsb - padding);
@@ -507,35 +345,12 @@ f_bake_codepoint(u32 codepoint)
   metrics.u1           = (f32)(current_x + padded_w) * uv_size;
   metrics.v1           = (f32)(current_y + padded_h) * uv_size;
   
-  //- nb: Store in map
-  // Find the last item in the bucket, then insert another item past it
-  u32 bucket_idx = codepoint & (F_GLYPH_MAP_SIZE - 1);
-  node = &f_state->glyph_map[bucket_idx];
-  if(node->codepoint != 0)
   {
-    while(node->next != NULL && node->codepoint != codepoint)
-    {
-      node = node->next;
-    }
-    if(node->codepoint == codepoint) 
-    {
-      // NOTE(nb): Return if a duplicate is found. This works great for single font faces,
-      // but for more than one font face, the codepoint should be able to exist
-      // more than once. Create a system that lets the node differentiate between 
-      // different font faces.
-      return node; 
-    }
-    // nb: insert a new element
-    F_GlyphNode *new_node = (F_GlyphNode*)arena_push(f_state->arena, sizeof(F_GlyphNode));
-    node->next = new_node;
-    node = new_node;
+    // TODO(nb): better atlas count system
+    node->atlas_idx = f_state->atlas_count - 1;
+    node->atlas_texture = atlas->texture;
+    node->glyph_metrics = metrics;
   }
-  node->next = NULL;
-  node->codepoint = codepoint;
-  // TODO(nb): better atlas count system
-  node->atlas_idx = f_state->atlas_count - 1;
-  node->atlas_texture = atlas->texture;
-  node->glyph_metrics = metrics;
   
   //- nb: Draw
   HDC dc = f_state->bitmap_render_target->GetMemoryDC();
@@ -601,7 +416,6 @@ f_bake_codepoint(u32 codepoint)
   
   DeleteObject(black_brush);
   temp_end(temp);
-  return node;
 }
 
 internal void
@@ -621,8 +435,7 @@ f_bake_string(String8 string)
     {
       advance = 1; 
     }
-    
-    f_bake_codepoint(codepoint);
+    f_insert_or_get_glyph(codepoint, NULL);
     i += advance;
   }
 }

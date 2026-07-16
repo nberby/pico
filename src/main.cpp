@@ -286,15 +286,8 @@ int WINAPI wWinMain(HINSTANCE hInstance,
   };
   R_Handle magenta_texture = r_tex2d_alloc({2, 2}, data);
   InstanceData idata = {{0, 0}, {100, 100}, {0.0f, 0.0f, 1.0f, 1.0f}};
+  f_bake_string(String("this is a tsring"));
   ////////////////////////////////
-#if 0
-  u32 codepoint;
-  f_utf8_decode("猫", &codepoint);
-  f_bake_codepoint(codepoint);
-  f_bake_codepoint(65);
-  f_bake_codepoint(65);
-  f_bake_codepoint(97);
-#endif
   
   //f_bake_string(String("The system only rasterizes the characters I need, and it does so dynamically."));
   ////////////////////////////////
