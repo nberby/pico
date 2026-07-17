@@ -13,7 +13,8 @@
 typedef struct F_GlyphMetrics F_GlyphMetrics;
 struct F_GlyphMetrics
 {
-  f32 u0, v0, u1, v1; // uv
+  //f32 u0, v0, u1, v1; // uv
+  u16 u0, v0, u1, v1;
   u32 width;
   u32 height;
   s32 left_bearing;

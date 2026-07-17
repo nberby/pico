@@ -5,6 +5,7 @@
 
 #include <d3d11_3.h>
 #include <DirectXMath.h>
+#include <directxpackedvector.h>
 
 using DirectX::XMFLOAT2;
 using DirectX::XMFLOAT3;
@@ -15,14 +16,16 @@ using DirectX::XMMATRIX;
 
 #define R_MAX_INSTANCE_DATA_COUNT 2048
 
+#pragma pack(push, 1)
 typedef struct InstanceData InstanceData;
 struct InstanceData
 {
-  XMFLOAT2 ipos;     // instance position in pixels
-  XMFLOAT2 isize;    // size in pixels, scales the quad
-  XMFLOAT4 iuv_rect; // offset in normalized coordinates
-  XMFLOAT4 iuv_col;  // color
+  XMFLOAT2  ipos;     // instance position in pixels
+  XMFLOAT2  isize;    // size in pixels, scales the quad
+  u16       iuv_rect[4];
+  u32       iuv_col;  // color 0xAABBGGRR
 };
+#pragma pack(pop)
 
 // TODO(nb): implement this
 typedef union R_Handle R_Handle;
@@ -107,9 +110,10 @@ void r_draw_texture(R_Handle texture, f32 x, f32 y);
 void r_clear(const float *color);
 void r_present();
 
-
 R_Handle r_tex2d_alloc(XMUINT2 size, void *data);
 void r_update_subregion(R_Handle, u32 x, u32 y, u32 w, u32 h, void *data);
+// nb: converts 4 floats to 4 shorts, for use as UV rects
+void r_pack_uv_rect_simd(const f32 *uv_in, u16 *uv_out);
 
 ////////////////////////////////
 //~ nb: Helper functions

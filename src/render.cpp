@@ -26,7 +26,6 @@ struct Vertex
 {
   XMFLOAT3 pos;
   XMFLOAT3 tex;
-  XMFLOAT4 col;
 };
 ////////////////////////////////
 //~ nb: Input layout elements
@@ -39,8 +38,8 @@ D3D11_INPUT_ELEMENT_DESC r_d3d11_ilay_elements[] =
   // Per-instance data
   { "IPOS",    0, DXGI_FORMAT_R32G32_FLOAT,       1,                            0, D3D11_INPUT_PER_INSTANCE_DATA, 1},
   { "ISIZE",   0, DXGI_FORMAT_R32G32_FLOAT,       1, D3D11_APPEND_ALIGNED_ELEMENT, D3D11_INPUT_PER_INSTANCE_DATA, 1},
-  { "IUV_RECT",0, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, D3D11_APPEND_ALIGNED_ELEMENT, D3D11_INPUT_PER_INSTANCE_DATA, 1},
-  { "ICOL", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, D3D11_APPEND_ALIGNED_ELEMENT, D3D11_INPUT_PER_INSTANCE_DATA, 1 }
+  { "IUV_RECT",0, DXGI_FORMAT_R16G16B16A16_UNORM, 1, D3D11_APPEND_ALIGNED_ELEMENT, D3D11_INPUT_PER_INSTANCE_DATA, 1},
+  { "ICOL", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 1, D3D11_APPEND_ALIGNED_ELEMENT, D3D11_INPUT_PER_INSTANCE_DATA, 1 }
 };
 
 ////////////////////////////////
@@ -681,8 +680,8 @@ r_draw_texture(R_Handle texture, f32 x, f32 y)
   {
     {x, y}, 
     {(float)tex2d->size.x, (float)tex2d->size.y}, 
-    {0.0f, 0.0f, 1.0f, 1.0f},
-    {1.0f, 1.0f, 1.0f, 1.0f}
+    {0, 0, 65535, 65535},
+    {0xffffffff}
   };
   r_submit_batch(&instance_data, 1, texture);
 }
@@ -814,4 +813,21 @@ r_tex2d_release(R_Handle handle)
   }
   SAFE_RELEASE(texture->texture);
   SAFE_RELEASE(texture->view);
+}
+
+void 
+r_pack_uv_rect_simd(const f32 *uv_in, u16 *uv_out)
+{
+  // nb: load 4 floats
+  __m128 f = _mm_loadu_ps(uv_in);
+  // nb: clamp floats to [0.0, 1.0]
+  f = _mm_max_ps(_mm_setzero_ps(), _mm_min_ps(f, _mm_set1_ps(1.0f)));
+  // nb: multiply
+  f = _mm_mul_ps(f, _mm_set1_ps(65535.0f));
+  // nb: convert to 32-bit integers with rounding
+  __m128i i = _mm_cvtps_epi32(f);
+  // nb: cast to 16-bit integers
+  __m128i packed = _mm_packus_epi32(i, i);
+  // nb: store the 16-bit integers directly in uv_out
+  _mm_storel_epi64((__m128i*)uv_out, packed);
 }

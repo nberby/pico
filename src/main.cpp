@@ -285,13 +285,20 @@ int WINAPI wWinMain(HINSTANCE hInstance,
     0x00, 0x00, 0x00, 0xff
   };
   R_Handle magenta_texture = r_tex2d_alloc({2, 2}, data);
+  
+  f32 uvtest[4] =
+  {
+    0.0f, 0.0f, 1.0f, 1.0f
+  };
+  u16 uvtest2[4];
+  r_pack_uv_rect_simd(uvtest, uvtest2);
+  
   InstanceData idata = 
   {
-    {0, 0}, 
-    {100, 100}, 
-    {0.0f, 0.0f, 1.0f, 1.0f},
-    {1.0f, 1.0f, 1.0f, 1.0f}
-    
+    {0, 0},
+    {100, 100},
+    {uvtest2[0], uvtest2[1], uvtest2[2], uvtest2[3]},
+    {0xffffffff},
   };
   ////////////////////////////////
   MSG msg = {0};

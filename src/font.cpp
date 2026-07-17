@@ -53,18 +53,18 @@ f_draw_string(String8 string, f32 start_x, f32 start_y)
     F_GlyphMetrics glyph = node->glyph_metrics;
     f32 x = cursor_x + (f32)glyph.left_bearing;
     f32 y = start_y + (f32)glyph.top_bearing;
-    f32 uv_w = glyph.u1 - glyph.u0;
-    f32 uv_h = glyph.v1 - glyph.v0;
+    u16 uv_w = glyph.u1 - glyph.u0;
+    u16 uv_h = glyph.v1 - glyph.v0;
     
     instance_data[instance_count] = 
     {
       {x, y},
       {(f32)glyph.width, (f32)glyph.height}, 
       {glyph.u0, glyph.v0, uv_w, uv_h},
-      {1.0f, 1.0f, 1.0f, 1.0f}
+      {0xffffffff}
     };
     
-    //instance_data[instance_count].texture_id = node->atlas_id;
+    
     instance_count++;
     cursor_x += (f32)glyph.advance;
     i += advance;
@@ -74,7 +74,6 @@ f_draw_string(String8 string, f32 start_x, f32 start_y)
     u32 batch_size = instance_count - batch_start_idx;
     r_submit_batch(&instance_data[batch_start_idx], batch_size, active_texture);
   }
-  //r_submit_batch(instance_data, instance_count, f_state->atlas->texture);
   
 }
 
@@ -337,16 +336,26 @@ f_bake_glyph(F_GlyphNode *node)
   u32 current_y = atlas->shelf_y;
   
   F_GlyphMetrics metrics = {};
-  const f32 uv_size    = 1.0f / F_ATLAS_SIZE;
-  metrics.left_bearing = roundf(lsb - padding);
-  metrics.top_bearing  = roundf(tsb - padding);
-  metrics.advance      = advance;
-  metrics.width        = padded_w;
-  metrics.height       = padded_h;
-  metrics.u0           = (f32)current_x * uv_size;
-  metrics.v0           = (f32)current_y * uv_size;
-  metrics.u1           = (f32)(current_x + padded_w) * uv_size;
-  metrics.v1           = (f32)(current_y + padded_h) * uv_size;
+  {
+    const f32 uv_size    = 1.0f / F_ATLAS_SIZE;
+    metrics.left_bearing = roundf(lsb - padding);
+    metrics.top_bearing  = roundf(tsb - padding);
+    metrics.advance      = advance;
+    metrics.width        = padded_w;
+    metrics.height       = padded_h;
+    
+    // nb: we need to convert the floats to shorts
+    float raw_uvs[4] = 
+    {
+      (float)current_x * uv_size,
+      (float)current_y * uv_size,
+      (float)(current_x + padded_w) * uv_size,
+      (float)(current_y + padded_h) * uv_size
+    };
+    
+    // nb: pass the address of the first sequential element (u0, v0, u1, v1) 
+    r_pack_uv_rect_simd(raw_uvs, &metrics.u0);
+  }
   
   {
     // TODO(nb): better atlas count system
