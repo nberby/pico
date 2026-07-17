@@ -37,69 +37,7 @@ typedef double      f64;
 #define ClampBot(X,B) Max(X,B)
 #define Clamp(A,X,B) (((X)<(A))?(A):((X)>(B))?(B):(X))
 
-////////////////////////////////
-//~ nb: Math
-
-//- nb: Floating-point vectors 
-typedef struct Vec2 Vec2;
-struct Vec2
-{
-  f32 x, y;
-};
-
-typedef struct Vec3 Vec3;
-struct Vec3
-{
-  f32 x, y, z;
-};
-
-//- nb: Integer vectors
-typedef struct iVec2 iVec2;
-struct iVec2
-{
-  i32 x, y;
-};
-
-typedef struct iVec3 iVec3;
-struct iVec3
-{
-  i32 x, y, z;
-};
-
-typedef struct uVec2 uVec2;
-struct uVec2
-{
-  u32 x, y;
-};
-
-typedef struct uVec3 uVec3;
-struct uVec3
-{
-  u32 x, y, z;
-};
-
-//- nb: Linear algebra floating-point vector
-typedef struct Vec4 Vec4;
-struct alignas(16) Vec4
-{
-  union 
-  {
-    struct { f32 x, y, z, w; };
-    __m128 reg;
-  };
-};
-
-//- nb: Linear algebra matrix
-typedef struct Mat4 Mat4;
-struct alignas(16) Mat4 
-{
-  union 
-  {
-    f32 m[4][4];
-    f32 v[16];
-    __m128 rows[4];
-  };
-};
+#include "linmath.h"
 
 ////////////////////////////////
 //~ nb: String
