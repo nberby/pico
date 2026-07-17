@@ -60,7 +60,8 @@ f_draw_string(String8 string, f32 start_x, f32 start_y)
     {
       {x, y},
       {(f32)glyph.width, (f32)glyph.height}, 
-      {glyph.u0, glyph.v0, uv_w, uv_h}
+      {glyph.u0, glyph.v0, uv_w, uv_h},
+      {1.0f, 1.0f, 1.0f, 1.0f}
     };
     
     //instance_data[instance_count].texture_id = node->atlas_id;

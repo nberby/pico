@@ -32,13 +32,15 @@ struct Vertex
 //~ nb: Input layout elements
 D3D11_INPUT_ELEMENT_DESC r_d3d11_ilay_elements[] =
 {
+  // Per-vertex data
   { "POS", 0, DXGI_FORMAT_R32G32B32_FLOAT,    0,                            0, D3D11_INPUT_PER_VERTEX_DATA, 0},
   { "TEX", 0, DXGI_FORMAT_R32G32B32_FLOAT,    0, D3D11_APPEND_ALIGNED_ELEMENT, D3D11_INPUT_PER_VERTEX_DATA, 0},
-  { "COL", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, D3D11_APPEND_ALIGNED_ELEMENT, D3D11_INPUT_PER_VERTEX_DATA, 0},
   
+  // Per-instance data
   { "IPOS",    0, DXGI_FORMAT_R32G32_FLOAT,       1,                            0, D3D11_INPUT_PER_INSTANCE_DATA, 1},
   { "ISIZE",   0, DXGI_FORMAT_R32G32_FLOAT,       1, D3D11_APPEND_ALIGNED_ELEMENT, D3D11_INPUT_PER_INSTANCE_DATA, 1},
-  { "IUV_RECT",0, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, D3D11_APPEND_ALIGNED_ELEMENT, D3D11_INPUT_PER_INSTANCE_DATA, 1}
+  { "IUV_RECT",0, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, D3D11_APPEND_ALIGNED_ELEMENT, D3D11_INPUT_PER_INSTANCE_DATA, 1},
+  { "ICOL", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, D3D11_APPEND_ALIGNED_ELEMENT, D3D11_INPUT_PER_INSTANCE_DATA, 1 }
 };
 
 ////////////////////////////////
@@ -50,12 +52,12 @@ const char hlsl[] =
 "     // Per-vertex data                                    \n"
 "     float3 pos   : POS;                                   \n" 
 "     float3 uv    : TEX;                                   \n"
-"     float4 color : COL;                                   \n"
 "                                                           \n"
 "     // Per-instance  data                                 \n"
 "     float2 ipos     : IPOS;                               \n"
 "     float2 isize    : ISIZE;                              \n"
 "     float4 iuv_rect : IUV_RECT;                           \n"
+"     float4 icolor   : ICOL;                               \n"
 "};                                                         \n"
 "                                                           \n"
 "struct PS_INPUT                                            \n"
@@ -84,7 +86,7 @@ const char hlsl[] =
 "    // iuv_rect.zw = scale (w ,h)                          \n"
 "    output.uv = (input.uv.xy * input.iuv_rect.zw) + input.iuv_rect.xy;      \n"
 "                                                           \n"
-"    output.color = input.color;                            \n"
+"    output.color = input.icolor;                           \n"
 "    return output;                                         \n"
 "}                                                          \n"
 "                                                           \n"
@@ -394,11 +396,11 @@ r_create_device_resources()
     // we want a basic quad 
     Vertex vertices[] =
     {
-      //  Position (XYZ)          UV (UVW)              Color (RGBA)
-      { { 0.0f, 0.0f, 0.0f},  {0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f, 1.0f} }, // Top-Left
-      { { 1.0f, 0.0f, 0.0f},  {1.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f, 1.0f} }, // Top-Right
-      { { 1.0f, 1.0f, 0.0f},  {1.0f, 1.0f, 0.0f}, {1.0f, 1.0f, 1.0f, 1.0f} }, // Bottom-Right
-      { { 0.0f, 1.0f, 0.0f},  {0.0f, 1.0f, 0.0f}, {1.0f, 1.0f, 1.0f, 1.0f} }, // Bottom-Left
+      //  Position (XYZ)          UV (UVW)
+      { { 0.0f, 0.0f, 0.0f},  {0.0f, 0.0f, 0.0f}}, // Top-Left
+      { { 1.0f, 0.0f, 0.0f},  {1.0f, 0.0f, 0.0f}}, // Top-Right
+      { { 1.0f, 1.0f, 0.0f},  {1.0f, 1.0f, 0.0f}}, // Bottom-Right
+      { { 0.0f, 1.0f, 0.0f},  {0.0f, 1.0f, 0.0f}}, // Bottom-Left
     };
     D3D11_BUFFER_DESC desc = {0};
     {
@@ -679,7 +681,8 @@ r_draw_texture(R_Handle texture, f32 x, f32 y)
   {
     {x, y}, 
     {(float)tex2d->size.x, (float)tex2d->size.y}, 
-    {0.0f, 0.0f, 1.0f, 1.0f}
+    {0.0f, 0.0f, 1.0f, 1.0f},
+    {1.0f, 1.0f, 1.0f, 1.0f}
   };
   r_submit_batch(&instance_data, 1, texture);
 }

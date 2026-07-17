@@ -21,6 +21,7 @@ struct InstanceData
   XMFLOAT2 ipos;     // instance position in pixels
   XMFLOAT2 isize;    // size in pixels, scales the quad
   XMFLOAT4 iuv_rect; // offset in normalized coordinates
+  XMFLOAT4 iuv_col;  // color
 };
 
 // TODO(nb): implement this

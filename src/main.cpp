@@ -285,7 +285,14 @@ int WINAPI wWinMain(HINSTANCE hInstance,
     0x00, 0x00, 0x00, 0xff
   };
   R_Handle magenta_texture = r_tex2d_alloc({2, 2}, data);
-  InstanceData idata = {{0, 0}, {100, 100}, {0.0f, 0.0f, 1.0f, 1.0f}};
+  InstanceData idata = 
+  {
+    {0, 0}, 
+    {100, 100}, 
+    {0.0f, 0.0f, 1.0f, 1.0f},
+    {1.0f, 1.0f, 1.0f, 1.0f}
+    
+  };
   ////////////////////////////////
   MSG msg = {0};
   while(msg.message != WM_QUIT)
@@ -307,7 +314,6 @@ int WINAPI wWinMain(HINSTANCE hInstance,
         r_draw_texture(atlas->texture, idx * F_ATLAS_SIZE, 0);
         atlas = atlas->next;
       }
-      //f_draw_string(String("TTTTTTTTTTTTTTTTTTTTTTT"), 100, 100);
       if(test_mode)
       {
         f_draw_string(String("The quick brown fox jumps over the lazy dog"), 100, 200);
