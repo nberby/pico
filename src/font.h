@@ -32,7 +32,7 @@ struct F_GlyphNode
   u32               codepoint;     //key
   
   R_Handle          atlas_texture;
-  u32               atlas_idx;
+  u32               atlas_id;     //for batching
 };
 
 typedef struct F_Atlas F_Atlas;
@@ -64,7 +64,6 @@ struct F_State
   // TODO(nb): create a system to chain atlas textures
   F_Atlas                   *atlas;
   u32                       atlas_count;  // current atlas count
-  // TODO(nb): atlas_idx for when wiping glyphs
   R_Handle                  ascii_atlas;
   F_GlyphNode               **glyph_map;
 };

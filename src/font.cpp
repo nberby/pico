@@ -19,7 +19,7 @@ f_draw_string(String8 string, f32 start_x, f32 start_y)
   
   InstanceData *instance_data = (InstanceData*)arena_push(f_state->frame_arena, sizeof(InstanceData) * string.size);
   
-  u32 active_atlas_idx = 0;
+  u32 active_atlas_id = 0;
   R_Handle active_texture;
   u32 batch_start_idx  = 0;
   u32 instance_count   = 0;
@@ -36,7 +36,7 @@ f_draw_string(String8 string, f32 start_x, f32 start_y)
     }
     
     F_GlyphNode *node = f_insert_or_get_glyph(codepoint, NULL);
-    if(instance_count > 0 && node->atlas_idx != active_atlas_idx)
+    if(instance_count > 0 && node->atlas_id != active_atlas_id)
     {
       u32 batch_size = instance_count - batch_start_idx;
       r_submit_batch(&instance_data[batch_start_idx], batch_size, active_texture);
@@ -48,7 +48,7 @@ f_draw_string(String8 string, f32 start_x, f32 start_y)
     // TODO(nb): Better batching. We are currently storing
     // both the texture AND an atlas id
     active_texture = node->atlas_texture;
-    active_atlas_idx = node->atlas_idx;
+    active_atlas_id = node->atlas_id;
     
     F_GlyphMetrics glyph = node->glyph_metrics;
     f32 x = cursor_x + (f32)glyph.left_bearing;
@@ -63,7 +63,7 @@ f_draw_string(String8 string, f32 start_x, f32 start_y)
       {glyph.u0, glyph.v0, uv_w, uv_h}
     };
     
-    //instance_data[instance_count].texture_id = node->atlas_idx;
+    //instance_data[instance_count].texture_id = node->atlas_id;
     instance_count++;
     cursor_x += (f32)glyph.advance;
     i += advance;
@@ -349,7 +349,7 @@ f_bake_glyph(F_GlyphNode *node)
   
   {
     // TODO(nb): better atlas count system
-    node->atlas_idx = f_state->atlas_count - 1;
+    node->atlas_id = f_state->atlas_count - 1;
     node->atlas_texture = atlas->texture;
     node->glyph_metrics = metrics;
   }
@@ -394,11 +394,11 @@ f_bake_glyph(F_GlyphNode *node)
       u8 intensity  = src_pixel[0];
       
       // nb: write to cpu buffer
-      u32 atlas_idx = ((current_y + y) * F_ATLAS_SIZE + (current_x + x)) * 4;
-      atlas->cpu_buffer[atlas_idx + 0] = 255;
-      atlas->cpu_buffer[atlas_idx + 1] = 255;
-      atlas->cpu_buffer[atlas_idx + 2] = 255;
-      atlas->cpu_buffer[atlas_idx + 3] = intensity;
+      u32 atlas_id = ((current_y + y) * F_ATLAS_SIZE + (current_x + x)) * 4;
+      atlas->cpu_buffer[atlas_id + 0] = 255;
+      atlas->cpu_buffer[atlas_id + 1] = 255;
+      atlas->cpu_buffer[atlas_id + 2] = 255;
+      atlas->cpu_buffer[atlas_id + 3] = intensity;
       
       // nb: write to buffer for GPU upload
       u32 upload_idx = (y * padded_w + x) * 4;

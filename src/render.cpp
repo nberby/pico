@@ -306,7 +306,7 @@ r_create_device_resources()
         const char* error_msg = (const char*)vshad_source_errors->GetBufferPointer();
         char buffer[256];
         StringCchPrintfA(buffer, sizeof(buffer), "Vertex shader compilation failed: %s\n", error_msg);
-        MessageBoxA(0,buffer, "Vertex shader compilation failture", MB_OK);
+        MessageBoxA(0,buffer, "Vertex shader compilation failure", MB_OK);
         __debugbreak();
       }
       else
@@ -354,7 +354,7 @@ r_create_device_resources()
         const char* error_msg = (const char*)pshad_source_errors->GetBufferPointer();
         char buffer[256];
         StringCchPrintfA(buffer, sizeof(buffer), "Vertex shader compilation failed: %s\n", error_msg);
-        MessageBoxA(0, buffer, "Pixel shader compilation failture", MB_OK);
+        MessageBoxA(0, buffer, "Pixel shader compilation failure", MB_OK);
         __debugbreak();
       }
       else
@@ -400,15 +400,12 @@ r_create_device_resources()
       { { 1.0f, 1.0f, 0.0f},  {1.0f, 1.0f, 0.0f}, {1.0f, 1.0f, 1.0f, 1.0f} }, // Bottom-Right
       { { 0.0f, 1.0f, 0.0f},  {0.0f, 1.0f, 0.0f}, {1.0f, 1.0f, 1.0f, 1.0f} }, // Bottom-Left
     };
-    
-    
     D3D11_BUFFER_DESC desc = {0};
     {
       desc.ByteWidth = sizeof(vertices);
       desc.Usage = D3D11_USAGE_IMMUTABLE;
       desc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
     }
-    
     D3D11_SUBRESOURCE_DATA data = {vertices};
     r_state->device->CreateBuffer(&desc, &data, &r_state->vertex_buffer);
   }
@@ -420,17 +417,16 @@ r_create_device_resources()
       0, 1, 2,
       2, 3, 0
     };
-    
     D3D11_BUFFER_DESC desc = {0};
     {
       desc.ByteWidth = sizeof(indices);
       desc.Usage = D3D11_USAGE_IMMUTABLE;
       desc.BindFlags = D3D11_BIND_INDEX_BUFFER;
     }
-    
     D3D11_SUBRESOURCE_DATA data= {indices};
     r_state->device->CreateBuffer(&desc, &data, &r_state->index_buffer);
   }
+  
   // nb: build instance buffer
   {
     ID3D11Buffer *buffer;
