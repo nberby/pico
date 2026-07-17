@@ -98,10 +98,11 @@ f_init()
   
   f_state->factory->CreateRenderingParams(&f_state->base_rendering_params);
   f_state->factory->GetGdiInterop(&f_state->gdi_interop);
-  f_state->bitmap_render_target_dim = DirectX::XMINT2(2048, 256);
+  f_state->bitmap_render_target_dim_w = 2048;
+  f_state->bitmap_render_target_dim_h = 256;
   f_state->gdi_interop->CreateBitmapRenderTarget(0, 
-                                                 f_state->bitmap_render_target_dim.x, 
-                                                 f_state->bitmap_render_target_dim.y, 
+                                                 f_state->bitmap_render_target_dim_w, 
+                                                 f_state->bitmap_render_target_dim_h, 
                                                  &f_state->bitmap_render_target);
   f_state->bitmap_render_target->SetPixelsPerDip(1.0);
   
@@ -169,7 +170,7 @@ f_atlas_alloc()
   F_Atlas *atlas = (F_Atlas*)arena_push(f_state->arena, sizeof(F_Atlas));
   {
     atlas->next = NULL;
-    atlas->texture = r_tex2d_alloc({F_ATLAS_SIZE, F_ATLAS_SIZE}, NULL);
+    atlas->texture = r_tex2d_alloc(F_ATLAS_SIZE, F_ATLAS_SIZE, NULL);
     atlas->cpu_buffer = (u8*)arena_push(f_state->arena, F_ATLAS_SIZE * F_ATLAS_SIZE * 4);
     atlas->shelf_x = 0;
     atlas->shelf_y = 0;

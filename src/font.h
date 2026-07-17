@@ -55,7 +55,8 @@ struct F_State
   IDWriteFactory            *factory;
   IDWriteRenderingParams    *base_rendering_params;
   IDWriteGdiInterop         *gdi_interop;
-  XMINT2                    bitmap_render_target_dim;
+  s32                       bitmap_render_target_dim_w;
+  s32                       bitmap_render_target_dim_h;
   IDWriteBitmapRenderTarget *bitmap_render_target;
   // TODO(nb): create a system to allow for more than one font face
   IDWriteFontFace           *font_face;

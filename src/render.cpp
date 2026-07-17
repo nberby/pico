@@ -24,8 +24,8 @@ struct TransformBuffer
 typedef struct Vertex Vertex;
 struct Vertex
 {
-  XMFLOAT3 pos;
-  XMFLOAT3 tex;
+  f32 pos[3];
+  f32 tex[3];
 };
 ////////////////////////////////
 //~ nb: Input layout elements
@@ -679,7 +679,7 @@ r_draw_texture(R_Handle texture, f32 x, f32 y)
   InstanceData instance_data = 
   {
     {x, y}, 
-    {(float)tex2d->size.x, (float)tex2d->size.y}, 
+    {(float)tex2d->width, (float)tex2d->height}, 
     {0, 0, 65535, 65535},
     {0xffffffff}
   };
@@ -711,7 +711,7 @@ r_handle_from_tex2d(R_Tex2D *texture)
 
 
 R_Handle
-r_tex2d_alloc(DirectX::XMUINT2 size, void *data)
+r_tex2d_alloc(u32 w, u32 h, void *data)
 {
   R_Tex2D *texture;
   // nb: See if there is a free texture
@@ -735,7 +735,8 @@ r_tex2d_alloc(DirectX::XMUINT2 size, void *data)
   {
     initial_data = &initial_data_;
     initial_data->pSysMem = data;
-    initial_data->SysMemPitch = size.x * 4;
+    // TODO(nb): why w here?
+    initial_data->SysMemPitch = w * 4;
     // TODO(nb): more formats?
     //initial_data->SysMemPitch = r_tex2d_format_bytes_per_pixel_table[format] * size.x;
   }
@@ -743,8 +744,8 @@ r_tex2d_alloc(DirectX::XMUINT2 size, void *data)
   //- nb: create texture
   D3D11_TEXTURE2D_DESC texture_desc = {0};
   {
-    texture_desc.Width              = size.x;
-    texture_desc.Height             = size.y;
+    texture_desc.Width              = w;
+    texture_desc.Height             = h;
     texture_desc.MipLevels          = 1;
     texture_desc.ArraySize          = 1;
     texture_desc.Format             = DXGI_FORMAT_R8G8B8A8_UNORM;
@@ -757,7 +758,8 @@ r_tex2d_alloc(DirectX::XMUINT2 size, void *data)
   r_state->device->CreateShaderResourceView((ID3D11Resource *)texture->texture, 0, &texture->view);
   
   // TODO(nb): add more info: format, resource kind etc
-  texture->size = size;
+  texture->width = w;
+  texture->height = h;
   
   R_Handle handle = r_handle_from_tex2d(texture);
   return handle;
