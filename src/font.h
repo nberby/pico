@@ -17,11 +17,11 @@ struct F_GlyphMetrics
   u16 u0, v0, u1, v1;
   u32 width;
   u32 height;
-  s32 left_bearing;
-  s32 top_bearing;
-  s32 offset_x;
-  s32 offset_y;
-  s32 advance;
+  i32 left_bearing;
+  i32 top_bearing;
+  i32 offset_x;
+  i32 offset_y;
+  i32 advance;
 };
 typedef struct F_GlyphNode F_GlyphNode;
 struct F_GlyphNode
@@ -55,8 +55,7 @@ struct F_State
   IDWriteFactory            *factory;
   IDWriteRenderingParams    *base_rendering_params;
   IDWriteGdiInterop         *gdi_interop;
-  s32                       bitmap_render_target_dim_w;
-  s32                       bitmap_render_target_dim_h;
+  iVec2                     bitmap_render_target_dim;
   IDWriteBitmapRenderTarget *bitmap_render_target;
   // TODO(nb): create a system to allow for more than one font face
   IDWriteFontFace           *font_face;

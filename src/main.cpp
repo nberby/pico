@@ -11,11 +11,11 @@
 #include <stdint.h>
 typedef int8_t      s8;
 typedef uint8_t     u8;
-typedef int16_t     s16;
+typedef int16_t     i16;
 typedef uint16_t    u16;
-typedef int32_t     s32;
+typedef int32_t     i32;
 typedef uint32_t    u32;
-typedef int64_t     s64;
+typedef int64_t     i64;
 typedef uint64_t    u64;
 typedef float       f32;
 typedef double      f64;
@@ -39,12 +39,46 @@ typedef double      f64;
 
 ////////////////////////////////
 //~ nb: Math
+
+//- nb: Floating-point vectors 
 typedef struct Vec2 Vec2;
 struct Vec2
 {
   f32 x, y;
 };
 
+typedef struct Vec3 Vec3;
+struct Vec3
+{
+  f32 x, y, z;
+};
+
+//- nb: Integer vectors
+typedef struct iVec2 iVec2;
+struct iVec2
+{
+  i32 x, y;
+};
+
+typedef struct iVec3 iVec3;
+struct iVec3
+{
+  i32 x, y, z;
+};
+
+typedef struct uVec2 uVec2;
+struct uVec2
+{
+  u32 x, y;
+};
+
+typedef struct uVec3 uVec3;
+struct uVec3
+{
+  u32 x, y, z;
+};
+
+//- nb: Linear algebra floating-point vector
 typedef struct Vec4 Vec4;
 struct alignas(16) Vec4
 {
@@ -55,6 +89,7 @@ struct alignas(16) Vec4
   };
 };
 
+//- nb: Linear algebra matrix
 typedef struct Mat4 Mat4;
 struct alignas(16) Mat4 
 {

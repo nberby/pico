@@ -98,11 +98,10 @@ f_init()
   
   f_state->factory->CreateRenderingParams(&f_state->base_rendering_params);
   f_state->factory->GetGdiInterop(&f_state->gdi_interop);
-  f_state->bitmap_render_target_dim_w = 2048;
-  f_state->bitmap_render_target_dim_h = 256;
+  f_state->bitmap_render_target_dim = {2048, 256};
   f_state->gdi_interop->CreateBitmapRenderTarget(0, 
-                                                 f_state->bitmap_render_target_dim_w, 
-                                                 f_state->bitmap_render_target_dim_h, 
+                                                 f_state->bitmap_render_target_dim.x, 
+                                                 f_state->bitmap_render_target_dim.y, 
                                                  &f_state->bitmap_render_target);
   f_state->bitmap_render_target->SetPixelsPerDip(1.0);
   
