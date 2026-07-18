@@ -241,7 +241,6 @@ int WINAPI wWinMain(HINSTANCE hInstance,
   UNREFERENCED_PARAMETER(hPrevInstance);
   UNREFERENCED_PARAMETER(pCmdLine);
   const char *class_name = "pico";
-  
   ////////////////////////////////
   //- nb: Game Creation
   {

@@ -8,8 +8,10 @@
 ////////////////////////////////
 /*
 * Simple mathematics header.
- * 64-bit builds mandate SSE intrinsics. Turn them off
-* by building with _NO_SIMD. Uses AVX2 intrinsics when possible (/arch:AVX2).
+ * 64-bit builds mandate SSE intrinsics. 
+* Turn them off by building with _NO_SIMD. 
+* Uses  FMA intrinsics when possible:
+ *     - On MSVC, you must compile with AVX2 support (/arch:AVX2).
 */
 
 ////////////////////////////////
@@ -93,11 +95,6 @@ struct alignas(16) Vec4
 };
 
 ////////////////////////////////
-#define MAT4_IDENTITY_0 {1.0f, 0.0f, 0.0f, 0.0f}
-#define MAT4_IDENTITY_1 {1.0f, 0.0f, 0.0f, 0.0f}
-#define MAT4_IDENTITY_2 {1.0f, 0.0f, 0.0f, 0.0f}
-#define MAT4_IDENTITY_3 {1.0f, 0.0f, 0.0f, 0.0f}
-
 //~ nb: Matrix
 typedef struct Mat4 Mat4;
 struct alignas(16) Mat4 
@@ -110,7 +107,7 @@ struct alignas(16) Mat4
   };
 };
 
-inline Mat4 mat4_translation(f32 x, f32 y, f32 z)
+inline Mat4 __vectorcall mat4_translation(f32 x, f32 y, f32 z)
 {
 #if defined(_NO_SIMD)
   Mat4 m;
@@ -136,16 +133,15 @@ inline Mat4 mat4_translation(f32 x, f32 y, f32 z)
   return m;
 #else
   Mat4 m;
-  m.rows[0] = {1.0f, 0.0f, 0.0f, 0.0f};
-  m.rows[0] = {1.0f, 0.0f, 0.0f, 0.0f};
-  m.rows[1] = {0.0f, 1.0f, 0.0f, 0.0f};
-  m.rows[2] = {0.0f, 0.0f, 1.0f, 0.0f};
-  m.rows[3] = {   x,    y,    z, 1.0f};
+  m.rows[0] = _mm_set_ps(0.0f, 0.0f, 0.0f, 1.0f);
+  m.rows[1] = _mm_set_ps(0.0f, 0.0f, 1.0f, 0.0f);
+  m.rows[2] = _mm_set_ps(0.0f, 1.0f, 0.0f, 0.0f);
+  m.rows[3] = _mm_set_ps(1.0f,    z,    y,    x);
   return m;
 #endif
 }
 
-inline Mat4 mat4_scaling(f32 x, f32 y, f32 z)
+inline Mat4 __vectorcall mat4_scaling(f32 x, f32 y, f32 z)
 {
 #if defined(_NO_SIMD)
   Mat4 m;
@@ -164,22 +160,22 @@ inline Mat4 mat4_scaling(f32 x, f32 y, f32 z)
   m.m[2][2] = z;
   m.m[2][3] = 0.0f;
   
-  m.m[3][0] = 0;
-  m.m[3][1] = 0;
-  m.m[3][2] = 0;
+  m.m[3][0] = 0.0f;
+  m.m[3][1] = 0.0f;
+  m.m[3][2] = 0.0f;
   m.m[3][3] = 1.0f;
   return m;
 #else
   Mat4 m;
-  m.rows[0] = _mm_setr_ps(x, 0, 0, 0);
-  m.rows[1] = _mm_setr_ps(0, y, 0, 0);
-  m.rows[2] = _mm_setr_ps(0, 0, z, 0);
-  m.rows[3] = {0.0f, 0.0f, 0.0f, 1.0f};
+  m.rows[0] = _mm_set_ps(0.0f, 0.0f, 0.0f,    x);
+  m.rows[1] = _mm_set_ps(0.0f, 0.0f,    y, 0.0f);
+  m.rows[2] = _mm_set_ps(0.0f,    z, 0.0f, 0.0f);
+  m.rows[3] = _mm_set_ps(1.0f, 0.0f, 0.0f, 0.0f);
   return m;
 #endif
 }
 
-inline Mat4 mat4_mul(Mat4 a, Mat4 b)
+inline Mat4 __vectorcall mat4_mul(Mat4 a, Mat4 b)
 {
 #if defined(_NO_SIMD)
   Mat4 m;
@@ -200,7 +196,7 @@ inline Mat4 mat4_mul(Mat4 a, Mat4 b)
   m.m[1][0] = (b.m[0][0] * x) + (b.m[1][0] * y) + (b.m[2][0] * z) + (b.m[3][0] * w);
   m.m[1][1] = (b.m[0][1] * x) + (b.m[1][1] * y) + (b.m[2][1] * z) + (b.m[3][1] * w);
   m.m[1][2] = (b.m[0][2] * x) + (b.m[1][2] * y) + (b.m[2][2] * z) + (b.m[3][2] * w);
-  m.m[1][3] = (b.m[0][3] * x) + (b.m[1][3] * y) + (b.m[2][3] * z) + (b.m[3][3] * x);
+  m.m[1][3] = (b.m[0][3] * x) + (b.m[1][3] * y) + (b.m[2][3] * z) + (b.m[3][3] * w);
   
   x = a.m[2][0];
   y = a.m[2][1];
@@ -221,59 +217,22 @@ inline Mat4 mat4_mul(Mat4 a, Mat4 b)
   m.m[3][3] = (b.m[0][3] * x) + (b.m[1][3] * y) + (b.m[2][3] * z) + (b.m[3][3] * w);
   return m;
   
-#elif defined(__AVX2__)
-  __m256 t0 = _mm256_castps128_ps256(a.rows[0]);
-  t0 = _mm256_insertf128_ps(t0, a.rows[1], 1);
-  __m256 t1 = _mm256_castps128_ps256(a.rows[2]);
-  t1 = _mm256_insertf128_ps(t1, a.rows[3], 1);
-  
-  __m256 u0 = _mm256_castps128_ps256(b.rows[0]);
-  u0 = _mm256_insertf128_ps(u0, b.rows[1], 1);
-  __m256 u1 = _mm256_castps128_ps256(b.rows[2]);
-  u1 = _mm256_insertf128_ps(u1, b.rows[3], 1);
-  
-  __m256 a0 = _mm256_shuffle_ps(t0, t0, _MM_SHUFFLE(0, 0, 0, 0));
-  __m256 a1 = _mm256_shuffle_ps(t1, t1, _MM_SHUFFLE(0, 0, 0, 0));
-  __m256 b0 = _mm256_permute2f128_ps(u0, u0, 0x00);
-  __m256 c0 = _mm256_mul_ps(a0, b0);
-  __m256 c1 = _mm256_mul_ps(a1, b0);
-  
-  a0 = _mm256_shuffle_ps(t0, t0, _MM_SHUFFLE(1, 1, 1, 1));
-  a1 = _mm256_shuffle_ps(t1, t1, _MM_SHUFFLE(1, 1, 1, 1));
-  b0 = _mm256_permute2f128_ps(u0, u0, 0x11);
-  __m256 c2 = _mm256_fmadd_ps(a0, b0, c0);
-  __m256 c3 = _mm256_fmadd_ps(a1, b0, c1);
-  
-  a0 = _mm256_shuffle_ps(t0, t0, _MM_SHUFFLE(2, 2, 2, 2));
-  a1 = _mm256_shuffle_ps(t1, t1, _MM_SHUFFLE(2, 2, 2, 2));
-  __m256 b1 = _mm256_permute2f128_ps(u1, u1, 0x00);
-  __m256 c4 = _mm256_mul_ps(a0, b1);
-  __m256 c5 = _mm256_mul_ps(a1, b1);
-  
-  a0 = _mm256_shuffle_ps(t0, t0, _MM_SHUFFLE(3, 3, 3, 3));
-  a1 = _mm256_shuffle_ps(t1, t1, _MM_SHUFFLE(3, 3, 3, 3));
-  b1 = _mm256_permute2f128_ps(u1, u1, 0x11);
-  __m256 c6 = _mm256_fmadd_ps(a0, b1, c4);
-  __m256 c7 = _mm256_fmadd_ps(a1, b1, c5);
-  
-  t0 = _mm256_add_ps(c2, c6);
-  t1 = _mm256_add_ps(c3, c7);
-  
-  Mat4 m;
-  m.rows[0] = _mm256_castps256_ps128(t0);
-  m.rows[1] = _mm256_extractf128_ps(t0, 1);
-  m.rows[2] = _mm256_castps256_ps128(t1);
-  m.rows[3] = _mm256_extractf128_ps(t1, 1);
-  return m
-    
 #else
   Mat4 m;
+  // nb: Row 1
   __m128 w = a.rows[0];
   // nb: permute
   __m128 x = _mm_shuffle_ps(w, w, _MM_SHUFFLE(0, 0, 0, 0));
   __m128 y = _mm_shuffle_ps(w, w, _MM_SHUFFLE(1, 1, 1, 1));
   __m128 z = _mm_shuffle_ps(w, w, _MM_SHUFFLE(2, 2, 2, 2));
   w        = _mm_shuffle_ps(w, w, _MM_SHUFFLE(3, 3, 3, 3));
+#if defined(__AVX2__)
+  __m128 r = _mm_mul_ps(x, b.rows[0]);
+  r = _mm_fmadd_ps(y, b.rows[1], r);
+  r = _mm_fmadd_ps(z, b.rows[2], r);
+  r = _mm_fmadd_ps(w, b.rows[3], r);
+  m.rows[0] = r;
+#else
   x = _mm_mul_ps(x, b.rows[0]);
   y = _mm_mul_ps(y, b.rows[1]);
   z = _mm_mul_ps(z, b.rows[2]);
@@ -282,12 +241,21 @@ inline Mat4 mat4_mul(Mat4 a, Mat4 b)
   y = _mm_add_ps(y, w);
   x = _mm_add_ps(x, y);
   m.rows[0] = x;
+#endif
   
+  // nb: Row 2
   w = a.rows[1];
   x = _mm_shuffle_ps(w, w, _MM_SHUFFLE(0, 0, 0, 0));
   y = _mm_shuffle_ps(w, w, _MM_SHUFFLE(1, 1, 1, 1));
   z = _mm_shuffle_ps(w, w, _MM_SHUFFLE(2, 2, 2, 2));
   w = _mm_shuffle_ps(w, w, _MM_SHUFFLE(3, 3, 3, 3));
+#if defined(__AVX2__)
+  r = _mm_mul_ps(x, b.rows[0]);
+  r = _mm_fmadd_ps(y, b.rows[1], r);
+  r = _mm_fmadd_ps(z, b.rows[2], r);
+  r = _mm_fmadd_ps(w, b.rows[3], r);
+  m.rows[1] = r;
+#else
   x = _mm_mul_ps(x, b.rows[0]);
   y = _mm_mul_ps(y, b.rows[1]);
   z = _mm_mul_ps(z, b.rows[2]);
@@ -296,12 +264,21 @@ inline Mat4 mat4_mul(Mat4 a, Mat4 b)
   y = _mm_add_ps(y, w);
   x = _mm_add_ps(x, y);
   m.rows[1] = x;
+#endif
   
+  // nb: Row 3
   w = a.rows[2];
   x = _mm_shuffle_ps(w, w, _MM_SHUFFLE(0, 0, 0, 0));
   y = _mm_shuffle_ps(w, w, _MM_SHUFFLE(1, 1, 1, 1));
   z = _mm_shuffle_ps(w, w, _MM_SHUFFLE(2, 2, 2, 2));
   w = _mm_shuffle_ps(w, w, _MM_SHUFFLE(3, 3, 3, 3));
+#if defined(__AVX2__)
+  r = _mm_mul_ps(x, b.rows[0]);
+  r = _mm_fmadd_ps(y, b.rows[1], r);
+  r = _mm_fmadd_ps(z, b.rows[2], r);
+  r = _mm_fmadd_ps(w, b.rows[3], r);
+  m.rows[2] = r;
+#else
   x = _mm_mul_ps(x, b.rows[0]);
   y = _mm_mul_ps(y, b.rows[1]);
   z = _mm_mul_ps(z, b.rows[2]);
@@ -310,12 +287,21 @@ inline Mat4 mat4_mul(Mat4 a, Mat4 b)
   y = _mm_add_ps(y, w);
   x = _mm_add_ps(x, y);
   m.rows[2] = x;
+#endif
   
+  // nb: Row 4
   w = a.rows[3];
   x = _mm_shuffle_ps(w, w, _MM_SHUFFLE(0, 0, 0, 0));
   y = _mm_shuffle_ps(w, w, _MM_SHUFFLE(1, 1, 1, 1));
   z = _mm_shuffle_ps(w, w, _MM_SHUFFLE(2, 2, 2, 2));
   w = _mm_shuffle_ps(w, w, _MM_SHUFFLE(3, 3, 3, 3));
+#if defined(__AVX2__)
+  r = _mm_mul_ps(x, b.rows[0]);
+  r = _mm_fmadd_ps(y, b.rows[1], r);
+  r = _mm_fmadd_ps(z, b.rows[2], r);
+  r = _mm_fmadd_ps(w, b.rows[3], r);
+  m.rows[3] = r;
+#else
   x = _mm_mul_ps(x, b.rows[0]);
   y = _mm_mul_ps(y, b.rows[1]);
   z = _mm_mul_ps(z, b.rows[2]);
@@ -324,16 +310,17 @@ inline Mat4 mat4_mul(Mat4 a, Mat4 b)
   y = _mm_add_ps(y, w);
   x = _mm_add_ps(x, y);
   m.rows[3] = x;
+#endif
   return m;
 #endif
 }
 
-inline Mat4 mat4_orthographics_off_center_lh(f32 left, 
-                                             f32 right,
-                                             f32 bottom,
-                                             f32 top,
-                                             f32 near_z, 
-                                             f32 far_z)
+inline Mat4 __vectorcall mat4_orthographics_off_center_lh(f32 left, 
+                                                          f32 right,
+                                                          f32 bottom,
+                                                          f32 top,
+                                                          f32 near_z, 
+                                                          f32 far_z)
 {
   f32 width = 1.0f / (right - left);
   f32 height = 1.0f / (top - bottom);
@@ -364,11 +351,11 @@ inline Mat4 mat4_orthographics_off_center_lh(f32 left,
   return m;
 #else
   Mat4 m;
-  Vec4 rmem  = {          width,          height,   range, 1.0f};
-  Vec4 rmem2 = {-(left + right), -(top + bottom), -near_z, 1.0f};
+  __m128 rmem = _mm_set_ps(1.0f, range, height, width);
+  __m128 rmem2 = _mm_set_ps(1.0f, -near_z, -(top + bottom), -(left + right));
   
   // nb: copy from memory to SSE register
-  __m128 values = rmem.reg;
+  __m128 values = rmem;
   __m128 zero = _mm_setzero_ps();
   __m128 temp = zero;
   
@@ -391,7 +378,7 @@ inline Mat4 mat4_orthographics_off_center_lh(f32 left,
   m.rows[2] = temp;
   
   // [-(left + right) * width, -(top+bottom) * height, range * -near_z, 1.0f]
-  values = _mm_mul_ps(values, rmem2.reg);
+  values = _mm_mul_ps(values, rmem2);
   m.rows[3] = values;
   return m;
 #endif
