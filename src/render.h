@@ -4,9 +4,6 @@
 #define RENDER_H
 
 #include <d3d11_3.h>
-#include <DirectXMath.h>
-
-using DirectX::XMMATRIX;
 
 #define R_MAX_INSTANCE_DATA_COUNT 2048
 
