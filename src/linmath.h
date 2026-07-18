@@ -5,6 +5,8 @@
 
 #include <math.h>
 
+#define _SSE_SIMD
+
 ////////////////////////////////
 //~ nb: Floating-point vectors 
 typedef struct Vec2 Vec2;
@@ -79,23 +81,241 @@ struct alignas(16) Vec4
 {
   union 
   {
-    struct { f32 x, y, z, w; };
     __m128 reg;
+    struct { f32 x, y, z, w; };
+    u32 u[4];
   };
 };
 
 ////////////////////////////////
+#define MAT4_IDENTITY_0 {1.0f, 0.0f, 0.0f, 0.0f}
+#define MAT4_IDENTITY_1 {1.0f, 0.0f, 0.0f, 0.0f}
+#define MAT4_IDENTITY_2 {1.0f, 0.0f, 0.0f, 0.0f}
+#define MAT4_IDENTITY_3 {1.0f, 0.0f, 0.0f, 0.0f}
+
 //~ nb: Matrix
 typedef struct Mat4 Mat4;
 struct alignas(16) Mat4 
 {
   union 
   {
+    __m128 rows[4];
     f32 m[4][4];
     f32 v[16];
-    __m128 rows[4];
   };
 };
+
+inline Mat4 mat4_translation(f32 x, f32 y, f32 z)
+{
+#if defined(_SSE_SIMD)
+  Mat4 m;
+  m.rows[0] = {1.0f, 0.0f, 0.0f, 0.0f};
+  m.rows[0] = {1.0f, 0.0f, 0.0f, 0.0f};
+  m.rows[1] = {0.0f, 1.0f, 0.0f, 0.0f};
+  m.rows[2] = {0.0f, 0.0f, 1.0f, 0.0f};
+  m.rows[3] = {   x,    y,    z, 1.0f};
+  return m;
+#else
+  Mat4 m;
+  m.m[0][0] = 1.0f;
+  m.m[0][1] = 0.0f;
+  m.m[0][2] = 0.0f;
+  m.m[0][3] = 0.0f;
+  
+  m.m[1][0] = 0.0f;
+  m.m[1][1] = 1.0f;
+  m.m[1][2] = 0.0f;
+  m.m[1][3] = 0.0f;
+  
+  m.m[2][0] = 0.0f;
+  m.m[2][1] = 0.0f;
+  m.m[2][2] = 1.0f;
+  m.m[2][3] = 0.0f;
+  
+  m.m[3][0] = x;
+  m.m[3][1] = y;
+  m.m[3][2] = z;
+  m.m[3][3] = 1.0f;
+  return m;
+#endif
+}
+
+inline Mat4 mat4_scaling(f32 x, f32 y, f32 z)
+{
+#if defined(_SSE_SIMD)
+  Mat4 m;
+  m.rows[0] = _mm_setr_ps(x, 0, 0, 0);
+  m.rows[1] = _mm_setr_ps(0, y, 0, 0);
+  m.rows[2] = _mm_setr_ps(0, 0, z, 0);
+  m.rows[3] = {0.0f, 0.0f, 0.0f, 1.0f};
+  return m;
+#else
+  Mat4 m;
+  m.m[0][0] = x;
+  m.m[0][1] = 0.0f;
+  m.m[0][2] = 0.0f;
+  m.m[0][3] = 0.0f;
+  
+  m.m[1][0] = 0.0f;
+  m.m[1][1] = y;
+  m.m[1][2] = 0.0f;
+  m.m[1][3] = 0.0f;
+  
+  m.m[2][0] = 0.0f;
+  m.m[2][1] = 0.0f;
+  m.m[2][2] = z;
+  m.m[2][3] = 0.0f;
+  
+  m.m[3][0] = 0;
+  m.m[3][1] = 0;
+  m.m[3][2] = 0;
+  m.m[3][3] = 1.0f;
+  return m;
+#endif
+}
+
+inline Mat4 mat4_mul(Mat4 a, Mat4 b)
+{
+#if defined(_SSE_SIMD)
+  Mat4 m;
+  for(int i = 0; i < 4; ++i) 
+  {
+    // TODO(nb): make these better
+    
+    // Broadcast A[i][0] to all slots
+    __m128 e0 = _mm_set1_ps(a.m[i][0]);
+    // Multiply by Row 0 of B
+    __m128 r0 = _mm_mul_ps(e0, b.rows[0]);
+    
+    // Broadcast A[i][1] and multiply by Row 1 of B, then add
+    __m128 e1 = _mm_set1_ps(a.m[i][1]);
+    __m128 r1 = _mm_mul_ps(e1, b.rows[1]);
+    __m128 sum = _mm_add_ps(r0, r1);
+    
+    // Repeat for Row 2
+    __m128 e2 = _mm_set1_ps(a.m[i][2]);
+    __m128 r2 = _mm_mul_ps(e2, b.rows[2]);
+    sum = _mm_add_ps(sum, r2);
+    
+    // Repeat for Row 3
+    __m128 e3 = _mm_set1_ps(a.m[i][3]);
+    __m128 r3 = _mm_mul_ps(e3, b.rows[3]);
+    
+    // Save final row to output
+    m.rows[i] = _mm_add_ps(sum, r3);
+  }
+  return m;
+#else
+  Mat4 m;
+  // nb: cache the invariants (they remain unchanged)
+  f32 x = a.m[0][0];
+  f32 y = a.m[0][1];
+  f32 z = a.m[0][2];
+  f32 w = a.m[0][3];
+  m.m[0][0] = (b.m[0][0] * x) + (b.m[1][0] * x) + (b.m[2][0] * x) + (b.m[3][0] * x);
+  m.m[0][1] = (b.m[0][1] * x) + (b.m[1][1] * x) + (b.m[2][1] * x) + (b.m[3][1] * x);
+  m.m[0][2] = (b.m[0][2] * x) + (b.m[1][2] * x) + (b.m[2][2] * x) + (b.m[3][2] * x);
+  m.m[0][3] = (b.m[0][3] * x) + (b.m[1][3] * x) + (b.m[2][3] * x) + (b.m[3][3] * x);
+  
+  x = a.m[1][0];
+  y = a.m[1][1];
+  z = a.m[1][2];
+  w = a.m[1][3];
+  m.m[1][0] = (b.m[0][0] * x) + (b.m[1][0] * x) + (b.m[2][0] * x) + (b.m[3][0] * x);
+  m.m[1][1] = (b.m[0][1] * x) + (b.m[1][1] * x) + (b.m[2][1] * x) + (b.m[3][1] * x);
+  m.m[1][2] = (b.m[0][2] * x) + (b.m[1][2] * x) + (b.m[2][2] * x) + (b.m[3][2] * x);
+  m.m[1][3] = (b.m[0][3] * x) + (b.m[1][3] * x) + (b.m[2][3] * x) + (b.m[3][3] * x);
+  
+  x = a.m[2][0];
+  y = a.m[2][1];
+  z = a.m[2][2];
+  w = a.m[2][3];
+  m.m[2][0] = (b.m[0][0] * x) + (b.m[1][0] * x) + (b.m[2][0] * x) + (b.m[3][0] * x);
+  m.m[2][1] = (b.m[0][1] * x) + (b.m[1][1] * x) + (b.m[2][1] * x) + (b.m[3][1] * x);
+  m.m[2][2] = (b.m[0][2] * x) + (b.m[1][2] * x) + (b.m[2][2] * x) + (b.m[3][2] * x);
+  m.m[2][3] = (b.m[0][3] * x) + (b.m[1][3] * x) + (b.m[2][3] * x) + (b.m[3][3] * x);
+  
+  x = a.m[3][0];
+  y = a.m[3][1];
+  z = a.m[3][2];
+  w = a.m[3][3];
+  m.m[3][0] = (b.m[0][0] * x) + (b.m[1][0] * x) + (b.m[2][0] * x) + (b.m[3][0] * x);
+  m.m[3][1] = (b.m[0][1] * x) + (b.m[1][1] * x) + (b.m[2][1] * x) + (b.m[3][1] * x);
+  m.m[3][2] = (b.m[0][2] * x) + (b.m[1][2] * x) + (b.m[2][2] * x) + (b.m[3][2] * x);
+  m.m[3][3] = (b.m[0][3] * x) + (b.m[1][3] * x) + (b.m[2][3] * x) + (b.m[3][3] * x);
+  return m;
+#endif
+}
+
+inline Mat4 mat4_orthographics_off_center_lh(f32 left, 
+                                             f32 right,
+                                             f32 bottom,
+                                             f32 top,
+                                             f32 near_z, 
+                                             f32 far_z)
+{
+  f32 width = 1.0f / (right - left);
+  f32 height = 1.0f / (top - bottom);
+  f32 range = 1.0f / (far_z - near_z);
+#if defined(_SSE_SIMD)
+  Mat4 m;
+  Vec4 rmem  = {          width,          height,   range, 1.0f};
+  Vec4 rmem2 = {-(left + right), -(top + bottom), -near_z, 1.0f};
+  
+  // nb: copy from memory to SSE register
+  __m128 values = rmem.reg;
+  
+  __m128 zero = _mm_setzero_ps();
+  __m128 temp = zero;
+  
+  // nb: copy x
+  temp = _mm_move_ss(temp, values);
+  
+  // width*2,0,0,0
+  temp = _mm_add_ss(temp, temp);
+  m.rows[0] = temp;
+  
+  // 0,height*2,0,0
+  temp = values;
+  temp = _mm_blend_ps(zero, temp, 0b0010); // mask y
+  temp = _mm_add_ps(temp, temp);
+  m.rows[1] = temp;
+  
+  // 0,0,range,0.0f
+  temp = values;
+  temp = _mm_blend_ps(zero, temp, 0b0100); // mask z
+  m.rows[2] = temp;
+  
+  // -(left + right)*width,-(top+bottom)*height,range*-near_z,1.0f
+  values = _mm_mul_ps(values, rmem2.reg);
+  m.rows[3] = values;
+  return m;
+#else
+  Mat4 m;
+  
+  m.m[0][0] = width + width;
+  m.m[0][1] = 0.0f;
+  m.m[0][2] = 0.0f;
+  m.m[0][3] = 0.0f;
+  
+  m.m[1][0] = 0.0f;
+  m.m[1][1] = height + height;
+  m.m[1][2] = 0.0f;
+  m.m[1][3] = 0.0f;
+  
+  m.m[2][0] = 0.0f;
+  m.m[2][1] = 0.0f;
+  m.m[2][2] = range;
+  m.m[2][3] = 0.0f;
+  
+  m.m[3][0] = -(left + right) * width;
+  m.m[3][1] = -(top + bottom) * height;
+  m.m[3][2] = -range * near_z;
+  m.m[3][3] = 1.0f;
+  return m;
+#endif
+}
+
 
 
 #endif //LINMATH_H

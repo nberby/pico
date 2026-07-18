@@ -57,11 +57,11 @@ struct R_State
   u32                     height;
   D3D11_VIEWPORT          viewport;
   ////////////////////////////////
-  XMMATRIX                projection;
-  XMMATRIX                translation;
-  XMMATRIX                scale;
-  XMMATRIX                world;
-  XMMATRIX                final_transform;
+  Mat4                    projection;
+  Mat4                    translation;
+  Mat4                    scale;
+  Mat4                    world;
+  Mat4                    final_transform;
   ////////////////////////////////
   //- nb: D3D11 context
   ID3D11Device            *base_device;

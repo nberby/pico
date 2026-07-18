@@ -18,7 +18,7 @@ COM = NULL;\
 typedef struct TransformBuffer TransformBuffer;
 struct TransformBuffer
 {
-  XMMATRIX transform;
+  Mat4 transform;
 };
 
 typedef struct Vertex Vertex;
@@ -522,13 +522,12 @@ r_create_window_size_dependent_resources()
   
   ////////////////////////////////
   //- nb: Matrix updates
-  r_state->projection = DirectX::XMMatrixOrthographicOffCenterLH(0.0f,
-                                                                 (float)r_state->width,
-                                                                 (float)r_state->height,
-                                                                 0.0f, 
-                                                                 0.0f, 
-                                                                 1.0f);
-  
+  r_state->projection = mat4_orthographics_off_center_lh(0.0f,
+                                                         (float)r_state->width,
+                                                         (float)r_state->height,
+                                                         0.0f,
+                                                         0.0f,
+                                                         1.0f);
   r_set_transform(0, 0, 1, 1);
   ////////////////////////////////
   
@@ -623,10 +622,11 @@ r_present()
 void 
 r_set_transform(f32 x, f32 y, f32 scale_x, f32 scale_y)
 {
-  r_state->translation = DirectX::XMMatrixTranslation(x, y, 0.0f);
-  r_state->scale       = DirectX::XMMatrixScaling(scale_x, scale_y, 1.0f);
-  r_state->world = r_state->scale * r_state->translation;
-  r_state->final_transform = r_state->world * r_state->projection;
+  r_state->translation = mat4_translation(x, y, 0.0f);
+  r_state->scale = mat4_scaling(scale_x, scale_y, 1.0f);
+  r_state->world = mat4_mul(r_state->scale, r_state->translation);
+  r_state->final_transform = mat4_mul(r_state->world, r_state->projection);
+  
   
   //- nb: Constant Transform Buffer
   {
