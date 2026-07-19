@@ -11,8 +11,8 @@
 typedef struct InstanceData InstanceData;
 struct InstanceData
 {
-  f32 ipos[2];     // instance position in pixels
-  f32 isize[2];    // size in pixels, scales the quad
+  Vec2 ipos;       // instance position in pixels
+  Vec2 isize;      // size in pixels, scales the quad
   u16 iuv_rect[4]; // UV rect
   u32 iuv_col;     // color 0xAABBGGRR
 };
@@ -112,7 +112,7 @@ void r_pack_uv_rect_simd(const f32 *uv_in, u16 *uv_out);
 internal R_Tex2D *r_tex2d_from_handle(R_Handle handle);
 internal R_Handle r_handle_from_tex2d(R_Tex2D *texture);
 
-global R_State *r_state = {};
+global R_State *r_state = {0};
 global R_Tex2D r_d3d11_tex2d_nil = {&r_d3d11_tex2d_nil};
 
 #endif //RENDER_H

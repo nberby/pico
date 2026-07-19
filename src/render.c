@@ -9,7 +9,7 @@
 #define SAFE_RELEASE(COM) \
 do{\
 if(COM != NULL) {\
-(COM)->Release();\
+(COM)->lpVtbl->Release(COM);\
 COM = NULL;\
 }\
 }while(0)
@@ -24,8 +24,8 @@ struct TransformBuffer
 typedef struct Vertex Vertex;
 struct Vertex
 {
-  f32 pos[3];
-  f32 tex[3];
+  Vec3 pos;
+  Vec3 tex;
 };
 ////////////////////////////////
 //~ nb: Input layout elements
@@ -109,9 +109,9 @@ r_destroy()
 {
   if(r_state->context)
   {
-    r_state->context->OMSetRenderTargets(0, NULL, NULL);
-    r_state->context->ClearState();
-    r_state->context->Flush();
+    r_state->context->lpVtbl->OMSetRenderTargets(r_state->context, 0, NULL, NULL);
+    r_state->context->lpVtbl->ClearState(r_state->context);
+    r_state->context->lpVtbl->Flush(r_state->context);
   }
   SAFE_RELEASE(r_state->framebuffer_rtv);
   SAFE_RELEASE(r_state->framebuffer);
@@ -176,22 +176,22 @@ r_create_device_resources()
 #ifdef _DEBUG
   // nb: enable debug break-on-error
   ID3D11InfoQueue *info = 0;
-  hr = r_state->base_device->QueryInterface(IID_ID3D11InfoQueue, (void **)(&info));
+  hr = r_state->base_device->lpVtbl->QueryInterface(r_state->base_device, &IID_ID3D11InfoQueue, (void **)(&info));
   if(SUCCEEDED(hr))
   {
-    hr = info->SetBreakOnSeverity(D3D11_MESSAGE_SEVERITY_CORRUPTION, TRUE);
-    hr = info->SetBreakOnSeverity(D3D11_MESSAGE_SEVERITY_ERROR, TRUE);
-    info->Release();
+    hr = info->lpVtbl->SetBreakOnSeverity(info, D3D11_MESSAGE_SEVERITY_CORRUPTION, TRUE);
+    hr = info->lpVtbl->SetBreakOnSeverity(info, D3D11_MESSAGE_SEVERITY_ERROR, TRUE);
+    info->lpVtbl->Release(info);
   }
 #endif
   // nb: get main device
-  r_state->base_device->QueryInterface(IID_ID3D11Device1, (void**)(&r_state->device));
-  r_state->base_context->QueryInterface(IID_ID3D11DeviceContext1, (void**)(&r_state->context));
+  r_state->base_device->lpVtbl->QueryInterface(r_state->base_device, &IID_ID3D11Device1, (void**)(&r_state->device));
+  r_state->base_context->lpVtbl->QueryInterface(r_state->base_context, &IID_ID3D11DeviceContext1, (void**)(&r_state->context));
   
   // nb: get dxgi device/adapter/factory
-  r_state->device->QueryInterface(IID_IDXGIDevice1, (void**)(&r_state->dxgi_device));
-  r_state->dxgi_device->GetAdapter(&r_state->dxgi_adapter);
-  r_state->dxgi_adapter->GetParent(IID_IDXGIFactory2, (void**)(&r_state->dxgi_factory));
+  r_state->device->lpVtbl->QueryInterface(r_state->device, &IID_IDXGIDevice1, (void**)(&r_state->dxgi_device));
+  r_state->dxgi_device->lpVtbl->GetAdapter(r_state->dxgi_device, &r_state->dxgi_adapter);
+  r_state->dxgi_adapter->lpVtbl->GetParent(r_state->dxgi_adapter, &IID_IDXGIFactory2, (void**)(&r_state->dxgi_factory));
   
   Assert(r_state->device);
   Assert(r_state->context);
@@ -207,7 +207,7 @@ r_create_device_resources()
       desc.CullMode = D3D11_CULL_BACK;
       desc.ScissorEnable = 1;
     }
-    r_state->device->CreateRasterizerState1(&desc, &r_state->main_rasterizer);
+    r_state->device->lpVtbl->CreateRasterizerState1(r_state->device, &desc, &r_state->main_rasterizer);
   }
   
   // nb: create main blend state
@@ -223,7 +223,7 @@ r_create_device_resources()
       desc.RenderTarget[0].BlendOpAlpha           = D3D11_BLEND_OP_ADD;
       desc.RenderTarget[0].RenderTargetWriteMask  = D3D11_COLOR_WRITE_ENABLE_ALL;
     }
-    r_state->device->CreateBlendState(&desc, &r_state->main_blend_state);
+    r_state->device->lpVtbl->CreateBlendState(r_state->device, &desc, &r_state->main_blend_state);
   };
   
   // nb: create empty blend state
@@ -232,7 +232,7 @@ r_create_device_resources()
     {
       desc.RenderTarget[0].BlendEnable = 0;
     }
-    r_state->device->CreateBlendState(&desc, &r_state->no_blend_state);
+    r_state->device->lpVtbl->CreateBlendState(r_state->device, &desc, &r_state->no_blend_state);
   }
   
   // nb: create nearest-neighbor sampler
@@ -245,7 +245,7 @@ r_create_device_resources()
       desc.AddressW       = D3D11_TEXTURE_ADDRESS_WRAP;
       desc.ComparisonFunc = D3D11_COMPARISON_NEVER;
     }
-    r_state->device->CreateSamplerState(&desc, &r_state->point_sampler);
+    r_state->device->lpVtbl->CreateSamplerState(r_state->device, &desc, &r_state->point_sampler);
   }
   
   // nb: create bilinear sampler
@@ -258,7 +258,7 @@ r_create_device_resources()
       desc.AddressW       = D3D11_TEXTURE_ADDRESS_WRAP;
       desc.ComparisonFunc = D3D11_COMPARISON_NEVER;
     }
-    r_state->device->CreateSamplerState(&desc, &r_state->linear_sampler);
+    r_state->device->lpVtbl->CreateSamplerState(r_state->device, &desc, &r_state->linear_sampler);
   }
   
   // nb: create noop depth/stencil state
@@ -269,7 +269,7 @@ r_create_device_resources()
       desc.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
       desc.DepthFunc      = D3D11_COMPARISON_LESS;
     }
-    r_state->device->CreateDepthStencilState(&desc, &r_state->noop_depth_stencil);
+    r_state->device->lpVtbl->CreateDepthStencilState(r_state->device, &desc, &r_state->noop_depth_stencil);
   }
   
   // nb: create plain depth/stencil state
@@ -280,7 +280,7 @@ r_create_device_resources()
       desc.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
       desc.DepthFunc      = D3D11_COMPARISON_LESS;
     }
-    r_state->device->CreateDepthStencilState(&desc, &r_state->plain_depth_stencil);
+    r_state->device->lpVtbl->CreateDepthStencilState(r_state->device, &desc, &r_state->plain_depth_stencil);
   }
   
   // nb: build vertex shaders and input layouts
@@ -304,7 +304,7 @@ r_create_device_resources()
       if(FAILED(hr))
       {
         // error printing
-        const char* error_msg = (const char*)vshad_source_errors->GetBufferPointer();
+        const char* error_msg = (const char*)vshad_source_errors->lpVtbl->GetBufferPointer(vshad_source_errors);
         char buffer[256];
         StringCchPrintfA(buffer, sizeof(buffer), "Vertex shader compilation failed: %s\n", error_msg);
         MessageBoxA(0,buffer, "Vertex shader compilation failure", MB_OK);
@@ -312,21 +312,23 @@ r_create_device_resources()
       }
       else
       {
-        r_state->device->CreateVertexShader(vshad_source_blob->GetBufferPointer(),
-                                            vshad_source_blob->GetBufferSize(),
-                                            0,
-                                            &vshad);
+        r_state->device->lpVtbl->CreateVertexShader(r_state->device, 
+                                                    vshad_source_blob->lpVtbl->GetBufferPointer(vshad_source_blob),
+                                                    vshad_source_blob->lpVtbl->GetBufferSize(vshad_source_blob),
+                                                    0,
+                                                    &vshad);
       }
     }
     
     // nb: input layout
     ID3D11InputLayout *ilay = 0;
-    r_state->device->CreateInputLayout(r_d3d11_ilay_elements,
-                                       ARRAYSIZE(r_d3d11_ilay_elements),
-                                       vshad_source_blob->GetBufferPointer(),
-                                       vshad_source_blob->GetBufferSize(),
-                                       &ilay);
-    vshad_source_blob->Release();
+    r_state->device->lpVtbl->CreateInputLayout(r_state->device, 
+                                               r_d3d11_ilay_elements,
+                                               ARRAYSIZE(r_d3d11_ilay_elements),
+                                               vshad_source_blob->lpVtbl->GetBufferPointer(vshad_source_blob),
+                                               vshad_source_blob->lpVtbl->GetBufferSize(vshad_source_blob),
+                                               &ilay);
+    vshad_source_blob->lpVtbl->Release(vshad_source_blob);
     
     r_state->vertex_shaders[0] = vshad;
     r_state->input_layouts[0] = ilay;
@@ -352,7 +354,7 @@ r_create_device_resources()
       if(FAILED(hr))
       {
         // error printing
-        const char* error_msg = (const char*)pshad_source_errors->GetBufferPointer();
+        const char* error_msg = (const char*)pshad_source_errors->lpVtbl->GetBufferPointer(pshad_source_errors);
         char buffer[256];
         StringCchPrintfA(buffer, sizeof(buffer), "Vertex shader compilation failed: %s\n", error_msg);
         MessageBoxA(0, buffer, "Pixel shader compilation failure", MB_OK);
@@ -360,13 +362,14 @@ r_create_device_resources()
       }
       else
       {
-        r_state->device->CreatePixelShader(pshad_source_blob->GetBufferPointer(),
-                                           pshad_source_blob->GetBufferSize(),
-                                           0,
-                                           &pshad);
+        r_state->device->lpVtbl->CreatePixelShader(r_state->device, 
+                                                   pshad_source_blob->lpVtbl->GetBufferPointer(pshad_source_blob),
+                                                   pshad_source_blob->lpVtbl->GetBufferSize(pshad_source_blob),
+                                                   0,
+                                                   &pshad);
       }
       
-      pshad_source_blob->Release();
+      pshad_source_blob->lpVtbl->Release(pshad_source_blob);
       r_state->pixel_shaders[0] = pshad;
     }
   }
@@ -385,7 +388,7 @@ r_create_device_resources()
         desc.BindFlags      = D3D11_BIND_CONSTANT_BUFFER;
         desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
       }
-      r_state->device->CreateBuffer(&desc, 0, &buffer);
+      r_state->device->lpVtbl->CreateBuffer(r_state->device, &desc, 0, &buffer);
     }
     r_state->constant_buffers[0] = buffer;
   }
@@ -408,7 +411,7 @@ r_create_device_resources()
       desc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
     }
     D3D11_SUBRESOURCE_DATA data = {vertices};
-    r_state->device->CreateBuffer(&desc, &data, &r_state->vertex_buffer);
+    r_state->device->lpVtbl->CreateBuffer(r_state->device, &desc, &data, &r_state->vertex_buffer);
   }
   
   // nb: build index buffer
@@ -425,7 +428,7 @@ r_create_device_resources()
       desc.BindFlags = D3D11_BIND_INDEX_BUFFER;
     }
     D3D11_SUBRESOURCE_DATA data= {indices};
-    r_state->device->CreateBuffer(&desc, &data, &r_state->index_buffer);
+    r_state->device->lpVtbl->CreateBuffer(r_state->device, &desc, &data, &r_state->index_buffer);
   }
   
   // nb: build instance buffer
@@ -440,7 +443,7 @@ r_create_device_resources()
         desc.BindFlags      = D3D11_BIND_VERTEX_BUFFER;
         desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
       }
-      r_state->device->CreateBuffer(&desc, 0, &buffer);
+      r_state->device->lpVtbl->CreateBuffer(r_state->device, &desc, 0, &buffer);
     }
     r_state->instance_buffer = buffer;
   }
@@ -452,25 +455,26 @@ r_create_window_size_dependent_resources()
   OutputDebugString("r_create_window_size_dependent_resources()\n");
   Assert(r_state->hwnd);
   
-  r_state->context->OMSetRenderTargets(0, NULL, NULL);
+  r_state->context->lpVtbl->OMSetRenderTargets(r_state->context, 0, NULL, NULL);
   SAFE_RELEASE(r_state->framebuffer_rtv);
   SAFE_RELEASE(r_state->framebuffer);
   
-  r_state->context->Flush();
+  r_state->context->lpVtbl->Flush(r_state->context);
   // if swapchain is already created, resize it
   if(r_state->swapchain)
   {
-    HRESULT hr = r_state->swapchain->ResizeBuffers(0, //preserve buffer count
-                                                   r_state->width, 
-                                                   r_state->height,
-                                                   DXGI_FORMAT_UNKNOWN,
-                                                   DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING);
+    HRESULT hr = r_state->swapchain->lpVtbl->ResizeBuffers(r_state->swapchain,
+                                                           0, //preserve buffer count
+                                                           r_state->width, 
+                                                           r_state->height,
+                                                           DXGI_FORMAT_UNKNOWN,
+                                                           DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING);
     // if device gets lost somehow (driver crash?)
     if(hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET)
     {
 #ifdef _DEBUG
       char buff[128];
-      u32 reason = (hr == DXGI_ERROR_DEVICE_REMOVED) ? r_state->device->GetDeviceRemovedReason() : hr;
+      u32 reason = (hr == DXGI_ERROR_DEVICE_REMOVED) ? r_state->device->lpVtbl->GetDeviceRemovedReason(r_state->device) : hr;
       sprintf_s(buff, sizeof(buff), "r_create_window_size_dependent_resources(): Device Lost on ResizeBuffers: Reason code 0x%08X\n", reason);
       OutputDebugString(buff);
 #endif
@@ -501,23 +505,24 @@ r_create_window_size_dependent_resources()
       swapchain_desc.AlphaMode          = DXGI_ALPHA_MODE_UNSPECIFIED;
       swapchain_desc.Flags              = DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING;
     }
-    HRESULT hr = r_state->dxgi_factory->CreateSwapChainForHwnd((IUnknown *)r_state->device,
-                                                               r_state->hwnd,
-                                                               &swapchain_desc,
-                                                               0, // no fullscreen descriptor
-                                                               0, 
-                                                               &r_state->swapchain);
+    HRESULT hr = r_state->dxgi_factory->lpVtbl->CreateSwapChainForHwnd(r_state->dxgi_factory,
+                                                                       (IUnknown *)r_state->device,
+                                                                       r_state->hwnd,
+                                                                       &swapchain_desc,
+                                                                       0, // no fullscreen descriptor
+                                                                       0, 
+                                                                       &r_state->swapchain);
     Assert(SUCCEEDED(hr)); 
     
     // This program does not support exclusive fullscreen, has no fullscreen descriptor. Prevent DXGI from responding to ALT+ENTER keybind
-    r_state->dxgi_factory->MakeWindowAssociation(r_state->hwnd, DXGI_MWA_NO_ALT_ENTER);
+    r_state->dxgi_factory->lpVtbl->MakeWindowAssociation(r_state->dxgi_factory, r_state->hwnd, DXGI_MWA_NO_ALT_ENTER);
   }
   
   // nb: get the frame buffer and rtv
-  r_state->swapchain->GetBuffer(0, IID_ID3D11Texture2D, (void**)&r_state->framebuffer);
-  r_state->device->CreateRenderTargetView(r_state->framebuffer, 0, &r_state->framebuffer_rtv);
+  r_state->swapchain->lpVtbl->GetBuffer(r_state->swapchain, 0, &IID_ID3D11Texture2D, (void**)&r_state->framebuffer);
+  r_state->device->lpVtbl->CreateRenderTargetView(r_state->device, (ID3D11Resource*)r_state->framebuffer, 0, &r_state->framebuffer_rtv);
   
-  r_state->viewport = D3D11_VIEWPORT{0.0f, 0.0f, (float)r_state->width, (float)r_state->height, 0.0f, 1.0f};
+  r_state->viewport = (D3D11_VIEWPORT){0.0f, 0.0f, (float)r_state->width, (float)r_state->height, 0.0f, 1.0f};
   
   
   ////////////////////////////////
@@ -533,22 +538,22 @@ r_create_window_size_dependent_resources()
   
   
   // nb: render pipeline
-  r_state->context->RSSetViewports(1, &r_state->viewport);
+  r_state->context->lpVtbl->RSSetViewports(r_state->context, 1, &r_state->viewport);
   D3D11_RECT rect = {0, 0, (LONG)r_state->width, (LONG)r_state->height};
-  r_state->context->RSSetScissorRects(1, &rect);
+  r_state->context->lpVtbl->RSSetScissorRects(r_state->context, 1, &rect);
   
-  r_state->context->OMSetDepthStencilState(r_state->plain_depth_stencil, 1);
-  r_state->context->RSSetState(r_state->main_rasterizer);
+  r_state->context->lpVtbl->OMSetDepthStencilState(r_state->context, r_state->plain_depth_stencil, 1);
+  r_state->context->lpVtbl->RSSetState(r_state->context, (ID3D11RasterizerState*)r_state->main_rasterizer);
   
-  r_state->context->IASetIndexBuffer(r_state->index_buffer, DXGI_FORMAT_R32_UINT, 0);
-  r_state->context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+  r_state->context->lpVtbl->IASetIndexBuffer(r_state->context, r_state->index_buffer, DXGI_FORMAT_R32_UINT, 0);
+  r_state->context->lpVtbl->IASetPrimitiveTopology(r_state->context, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
   
-  r_state->context->IASetInputLayout(r_state->input_layouts[0]);
-  r_state->context->VSSetShader(r_state->vertex_shaders[0], NULL, 0);
-  r_state->context->PSSetShader(r_state->pixel_shaders[0], NULL, 0);
-  r_state->context->PSSetSamplers(0, 1, &r_state->point_sampler);
-  r_state->context->OMSetRenderTargets(1, &r_state->framebuffer_rtv, NULL);
-  r_state->context->OMSetBlendState(r_state->main_blend_state, NULL, 0xffffffff);
+  r_state->context->lpVtbl->IASetInputLayout(r_state->context, r_state->input_layouts[0]);
+  r_state->context->lpVtbl->VSSetShader(r_state->context, r_state->vertex_shaders[0], NULL, 0);
+  r_state->context->lpVtbl->PSSetShader(r_state->context, r_state->pixel_shaders[0], NULL, 0);
+  r_state->context->lpVtbl->PSSetSamplers(r_state->context, 0, 1, &r_state->point_sampler);
+  r_state->context->lpVtbl->OMSetRenderTargets(r_state->context, 1, &r_state->framebuffer_rtv, NULL);
+  r_state->context->lpVtbl->OMSetBlendState(r_state->context, r_state->main_blend_state, NULL, 0xffffffff);
 } 
 
 void
@@ -583,9 +588,9 @@ r_handle_device_lost()
 {
 #ifdef _DEBUG
   ID3D11Debug *d3d_debug;
-  r_state->device->QueryInterface(IID_ID3D11Debug, (void **)&d3d_debug);
-  d3d_debug->ReportLiveDeviceObjects(D3D11_RLDO_SUMMARY);
-  d3d_debug->Release();
+  r_state->device->lpVtbl->QueryInterface(r_state->device, &IID_ID3D11Debug, (void **)&d3d_debug);
+  d3d_debug->lpVtbl->ReportLiveDeviceObjects(d3d_debug, D3D11_RLDO_SUMMARY);
+  d3d_debug->lpVtbl->Release(d3d_debug);
 #endif
   
   r_destroy();
@@ -596,21 +601,21 @@ r_handle_device_lost()
 void
 r_clear(const float *color)
 {
-  r_state->context->OMSetRenderTargets(1, &r_state->framebuffer_rtv, NULL);
-  r_state->context->ClearRenderTargetView(r_state->framebuffer_rtv, color);
+  r_state->context->lpVtbl->OMSetRenderTargets(r_state->context, 1, &r_state->framebuffer_rtv, NULL);
+  r_state->context->lpVtbl->ClearRenderTargetView(r_state->context, r_state->framebuffer_rtv, color);
 }
 
 void 
 r_present()
 {
-  HRESULT hr = r_state->swapchain->Present(1, 0);
+  HRESULT hr = r_state->swapchain->lpVtbl->Present(r_state->swapchain, 1, 0);
   ////////////////////////////////
   
   if(hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET)
   {
 #ifdef _DEBUG
     char buff[64];
-    u32 reason = (hr == DXGI_ERROR_DEVICE_REMOVED) ? r_state->device->GetDeviceRemovedReason() : hr;
+    u32 reason = (hr == DXGI_ERROR_DEVICE_REMOVED) ? r_state->device->lpVtbl->GetDeviceRemovedReason(r_state->device) : hr;
     sprintf_s(buff, sizeof(buff), "r_present(): Device Lost on ResizeBuffers: Reason code 0x%08X\n", reason);
     OutputDebugString(buff);
 #endif
@@ -630,15 +635,16 @@ r_set_transform(f32 x, f32 y, f32 scale_x, f32 scale_y)
   
   //- nb: Constant Transform Buffer
   {
-    TransformBuffer transform{r_state->final_transform};
+    
+    TransformBuffer transform = {r_state->final_transform};
     
     D3D11_MAPPED_SUBRESOURCE mapped;
     {
-      r_state->context->Map(r_state->constant_buffers[0], 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
+      r_state->context->lpVtbl->Map(r_state->context, (ID3D11Resource*)r_state->constant_buffers[0], 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
       CopyMemory(mapped.pData, &transform, sizeof(TransformBuffer));
-      r_state->context->Unmap(r_state->constant_buffers[0], 0);
+      r_state->context->lpVtbl->Unmap(r_state->context, (ID3D11Resource*)r_state->constant_buffers[0], 0);
     }
-    r_state->context->VSSetConstantBuffers(0, 1, &r_state->constant_buffers[0]);
+    r_state->context->lpVtbl->VSSetConstantBuffers(r_state->context, 0, 1, &r_state->constant_buffers[0]);
   }
   
 }
@@ -649,9 +655,9 @@ r_submit_batch(const InstanceData *instance_data, u32 length, R_Handle texture)
   //- nb: Fill instance buffer
   D3D11_MAPPED_SUBRESOURCE mapped;
   {
-    r_state->context->Map(r_state->instance_buffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
+    r_state->context->lpVtbl->Map(r_state->context, (ID3D11Resource*)r_state->instance_buffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
     CopyMemory(mapped.pData, instance_data, sizeof(InstanceData) * length);
-    r_state->context->Unmap(r_state->instance_buffer, 0);
+    r_state->context->lpVtbl->Unmap(r_state->context, (ID3D11Resource*)r_state->instance_buffer, 0);
   }
   
   //- nb: Set buffers
@@ -659,17 +665,18 @@ r_submit_batch(const InstanceData *instance_data, u32 length, R_Handle texture)
     UINT strides[2] = { sizeof(Vertex), sizeof(InstanceData) };
     UINT offsets[2] = { 0, 0 };
     ID3D11Buffer *buffers[2] = { r_state->vertex_buffer, r_state->instance_buffer };
-    r_state->context->IASetVertexBuffers(0, 2, buffers, strides, offsets);
+    r_state->context->lpVtbl->IASetVertexBuffers(r_state->context, 0, 2, buffers, strides, offsets);
   }
   
   
   R_Tex2D *tex2d = r_tex2d_from_handle(texture);
-  r_state->context->PSSetShaderResources(0, 1, &tex2d->view);
-  r_state->context->DrawIndexedInstanced(6,             // indices,
-                                         length,        // num
-                                         0,             // start index loc
-                                         0,             // base vertex loc
-                                         0);            // start instance loc
+  r_state->context->lpVtbl->PSSetShaderResources(r_state->context, 0, 1, &tex2d->view);
+  r_state->context->lpVtbl->DrawIndexedInstanced(r_state->context, 
+                                                 6,             // indices,
+                                                 length,        // num
+                                                 0,             // start index loc
+                                                 0,             // base vertex loc
+                                                 0);            // start instance loc
 }
 
 void
@@ -729,7 +736,7 @@ r_tex2d_alloc(u32 w, u32 h, void *data)
   }
   texture->generation += 1;
   
-  D3D11_SUBRESOURCE_DATA initial_data_ = {};
+  D3D11_SUBRESOURCE_DATA initial_data_ = {0};
   D3D11_SUBRESOURCE_DATA *initial_data = 0;
   if(data != 0)
   {
@@ -754,8 +761,8 @@ r_tex2d_alloc(u32 w, u32 h, void *data)
     texture_desc.BindFlags          = D3D11_BIND_SHADER_RESOURCE;
   }
   
-  r_state->device->CreateTexture2D(&texture_desc, initial_data, &texture->texture);
-  r_state->device->CreateShaderResourceView((ID3D11Resource *)texture->texture, 0, &texture->view);
+  r_state->device->lpVtbl->CreateTexture2D(r_state->device, &texture_desc, initial_data, &texture->texture);
+  r_state->device->lpVtbl->CreateShaderResourceView(r_state->device, (ID3D11Resource *)texture->texture, 0, &texture->view);
   
   // TODO(nb): add more info: format, resource kind etc
   texture->width = w;
@@ -794,13 +801,14 @@ r_tex2d_update_subregion(R_Handle handle,
   u32 depth_pitch = 0; 
   
   // NOTE(nb): will crash if the update region is larger than the texture
-  r_state->context->UpdateSubresource(gpu_texture->texture, 
-                                      0,          // mipmap slice
-                                      &dest_box,  
-                                      pixel_data, 
-                                      row_pitch,  // stride of a single row of the pixels
-                                      depth_pitch // stride of a single depth slice
-                                      );
+  r_state->context->lpVtbl->UpdateSubresource(r_state->context,
+                                              (ID3D11Resource*)gpu_texture->texture, 
+                                              0,          // mipmap slice
+                                              &dest_box,  
+                                              pixel_data, 
+                                              row_pitch,  // stride of a single row of the pixels
+                                              depth_pitch // stride of a single depth slice
+                                              );
 }
 
 void 

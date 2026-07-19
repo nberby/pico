@@ -57,6 +57,7 @@ f_draw_string(String8 string, f32 start_x, f32 start_y)
     u16 uv_h = glyph.v1 - glyph.v0;
     
     instance_data[instance_count] = 
+    (InstanceData)
     {
       {x, y},
       {(f32)glyph.width, (f32)glyph.height}, 
@@ -91,29 +92,98 @@ f_init()
   
   //- nb: Create factory
   HRESULT hr = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,
-                                   __uuidof(IDWriteFactory3),
+                                   &IID_IDWriteFactory2,
                                    (IUnknown**)(&f_state->factory));
   if(FAILED(hr))
     __debugbreak();
   
-  f_state->factory->CreateRenderingParams(&f_state->base_rendering_params);
-  f_state->factory->GetGdiInterop(&f_state->gdi_interop);
-  f_state->bitmap_render_target_dim = {2048, 256};
-  f_state->gdi_interop->CreateBitmapRenderTarget(0, 
-                                                 f_state->bitmap_render_target_dim.x, 
-                                                 f_state->bitmap_render_target_dim.y, 
-                                                 &f_state->bitmap_render_target);
-  f_state->bitmap_render_target->SetPixelsPerDip(1.0);
+  //- nb: make base rendering params
+  IDWriteFactory_CreateRenderingParams(f_state->factory, &f_state->base_rendering_params);
+  
+  // TODO(nb): use these?
+  f32 default_gamma = 1.5f;
+  f32 default_contrast = 1.0f;
+  
+  //- nb: make sharp-hinted rendering params
+  {
+    f32 gamma = IDWriteRenderingParams_GetGamma(f_state->base_rendering_params);
+    f32 enhanced_contrast = IDWriteRenderingParams_GetEnhancedContrast(f_state->base_rendering_params);
+    IDWriteFactory2_CreateCustomRenderingParams2((IDWriteFactory2*)f_state->factory,
+                                                 gamma,
+                                                 enhanced_contrast,
+                                                 enhanced_contrast,
+                                                 0.0f,
+                                                 DWRITE_PIXEL_GEOMETRY_FLAT,
+                                                 DWRITE_RENDERING_MODE_GDI_NATURAL,
+                                                 DWRITE_GRID_FIT_MODE_ENABLED,
+                                                 (IDWriteRenderingParams2 **)&f_state->rendering_params_sharp_hinted);
+  }
+  
+  //- nb: make sharp-unhinted rendering params
+  {
+    f32 gamma = IDWriteRenderingParams_GetGamma(f_state->base_rendering_params);
+    f32 enhanced_contrast = IDWriteRenderingParams_GetEnhancedContrast(f_state->base_rendering_params);
+    IDWriteFactory2_CreateCustomRenderingParams2((IDWriteFactory2*)f_state->factory,
+                                                 gamma,
+                                                 enhanced_contrast,
+                                                 enhanced_contrast,
+                                                 0.0f,
+                                                 DWRITE_PIXEL_GEOMETRY_FLAT,
+                                                 DWRITE_RENDERING_MODE_GDI_NATURAL,
+                                                 DWRITE_GRID_FIT_MODE_DISABLED,
+                                                 (IDWriteRenderingParams2 **)&f_state->rendering_params_sharp_unhinted);
+  }
+  
+  //- nb: make smooth-hinted rendering params
+  {
+    f32 gamma = IDWriteRenderingParams_GetGamma(f_state->base_rendering_params);
+    f32 enhanced_contrast = IDWriteRenderingParams_GetEnhancedContrast(f_state->base_rendering_params);
+    IDWriteFactory2_CreateCustomRenderingParams2((IDWriteFactory2*)f_state->factory,
+                                                 gamma,
+                                                 enhanced_contrast,
+                                                 enhanced_contrast,
+                                                 0.0f,
+                                                 DWRITE_PIXEL_GEOMETRY_FLAT,
+                                                 DWRITE_RENDERING_MODE_NATURAL_SYMMETRIC,
+                                                 DWRITE_GRID_FIT_MODE_ENABLED,
+                                                 (IDWriteRenderingParams2 **)&f_state->rendering_params_smooth_hinted);
+  }
+  
+  //- nb: make smooth-unhinted rendering params
+  {
+    f32 gamma = IDWriteRenderingParams_GetGamma(f_state->base_rendering_params);
+    f32 enhanced_contrast = IDWriteRenderingParams_GetEnhancedContrast(f_state->base_rendering_params);
+    IDWriteFactory2_CreateCustomRenderingParams2((IDWriteFactory2*)f_state->factory,
+                                                 gamma,
+                                                 enhanced_contrast,
+                                                 enhanced_contrast,
+                                                 0.0f,
+                                                 DWRITE_PIXEL_GEOMETRY_FLAT,
+                                                 DWRITE_RENDERING_MODE_NATURAL_SYMMETRIC,
+                                                 DWRITE_GRID_FIT_MODE_DISABLED,
+                                                 (IDWriteRenderingParams2 **)&f_state->rendering_params_smooth_unhinted);
+  }
   
   
-  //- nb: Get font
+  //- nb: make gdi interop
+  IDWriteFactory_GetGdiInterop(f_state->factory, &f_state->gdi_interop);;
+  f_state->bitmap_render_target_dim = (iVec2){256, 256};
+  IDWriteGdiInterop_CreateBitmapRenderTarget(f_state->gdi_interop,
+                                             0,
+                                             f_state->bitmap_render_target_dim.x,
+                                             f_state->bitmap_render_target_dim.y,
+                                             &f_state->bitmap_render_target);
+  IDWriteBitmapRenderTarget_SetPixelsPerDip(f_state->bitmap_render_target, 1.0);
+  
+  
+  //- nb: get font
   IDWriteFontCollection* system_collection = NULL;
-  f_state->factory->GetSystemFontCollection(&system_collection, FALSE);
+  IDWriteFactory_GetSystemFontCollection(f_state->factory, &system_collection, FALSE);
   uint32_t index = 0;
   BOOL exists = FALSE;
-  system_collection->FindFamilyName(L"Segoe UI", &index, &exists);
+  IDWriteFontCollection_FindFamilyName(system_collection, L"Segoe UI", &index, &exists);
   
-  // nb: Font fallback
+  //- nb: font fallback
   if(!exists) 
   {
     OutputDebugString("f_init(): Using fallback font\n");
@@ -121,33 +191,38 @@ f_init()
   }
   
   IDWriteFontFamily* family = NULL;
-  system_collection->GetFontFamily(index, &family);
+  IDWriteFontCollection_GetFontFamily(system_collection, index, &family);
   IDWriteFont* font = NULL;
-  family->GetFirstMatchingFont(DWRITE_FONT_WEIGHT_NORMAL, 
-                               DWRITE_FONT_STRETCH_NORMAL, 
-                               DWRITE_FONT_STYLE_NORMAL, 
-                               &font);
-  //- nb: Create font face
+  IDWriteFontFamily_GetFirstMatchingFont(family,
+                                         DWRITE_FONT_WEIGHT_NORMAL, 
+                                         DWRITE_FONT_STRETCH_NORMAL, 
+                                         DWRITE_FONT_STYLE_NORMAL, 
+                                         &font);
+  
+  //- nb: create font face
   IDWriteFontFace* font_face = NULL;
-  font->CreateFontFace(&font_face);
+  IDWriteFont_CreateFontFace(font, &font_face);
   f_state->font_face = font_face;
+  
   ////////////////////////////////
-  
-  font->Release();
-  family->Release();
-  system_collection->Release();
-  
+  IDWriteFont_Release(font);
+  IDWriteFontFamily_Release(family);
+  IDWriteFontCollection_Release(system_collection);
   f_atlas_alloc();
 }
 
 void
 f_destroy()
 {
-  f_state->font_face->Release();
-  f_state->factory->Release();
-  f_state->base_rendering_params->Release();
-  f_state->gdi_interop->Release();
-  f_state->bitmap_render_target->Release();
+  IDWriteFontFace_Release(f_state->font_face);
+  IDWriteFactory_Release(f_state->factory);
+  IDWriteRenderingParams_Release(f_state->base_rendering_params);
+  IDWriteRenderingParams_Release(f_state->rendering_params_sharp_hinted);
+  IDWriteRenderingParams_Release(f_state->rendering_params_sharp_unhinted);
+  IDWriteRenderingParams_Release(f_state->rendering_params_smooth_hinted);
+  IDWriteRenderingParams_Release(f_state->rendering_params_smooth_unhinted);
+  IDWriteGdiInterop_Release(f_state->gdi_interop);
+  IDWriteBitmapRenderTarget_Release(f_state->bitmap_render_target);
   ////////////////////////////////
   //- nb: Release atlas textures
   r_tex2d_release(f_state->ascii_atlas);
@@ -182,6 +257,7 @@ f_atlas_alloc()
     f_state->atlas = atlas;
   }else
   {
+    
     // nb: append atlas to the end of the chain
     u32 idx;
     F_Atlas *tmp = f_state->atlas;
@@ -242,7 +318,7 @@ f_get_glyph(u32 codepoint)
 }
 
 internal F_GlyphNode *
-f_insert_or_get_glyph(u32 codepoint, bool *inserted)
+f_insert_or_get_glyph(u32 codepoint, BOOL *inserted)
 {
   u32 bucket_idx = codepoint & (F_GLYPH_MAP_SIZE - 1);
   F_GlyphNode **curr = &f_state->glyph_map[bucket_idx];
@@ -254,7 +330,7 @@ f_insert_or_get_glyph(u32 codepoint, bool *inserted)
     {
       if (inserted) 
       {
-        *inserted = false;
+        *inserted = FALSE;
       }
       return *curr;
     }
@@ -269,7 +345,7 @@ f_insert_or_get_glyph(u32 codepoint, bool *inserted)
   *curr = node;
   if(inserted != NULL)
   {
-    *inserted = true;
+    *inserted = TRUE;
   }
   return node;
 }
@@ -278,20 +354,21 @@ f_insert_or_get_glyph(u32 codepoint, bool *inserted)
 internal void
 f_bake_glyph(F_GlyphNode *node)
 {
-  // nb: Get index
+  
+  // nb: get index
   u16 glyph_idx;
-  f_state->font_face->GetGlyphIndices(&node->codepoint, 1, &glyph_idx);
+  IDWriteFontFace_GetGlyphIndices(f_state->font_face, &node->codepoint, 1, &glyph_idx);
   if(glyph_idx == 0)
   {
     OutputDebugString("f_bake_glyph(): Failed to get glyph index\n");
   }
   
-  // nb: Get metrics
+  // nb:gGet metrics
   DWRITE_GLYPH_METRICS glyph_metrics;
-  f_state->font_face->GetDesignGlyphMetrics(&glyph_idx, 1, &glyph_metrics);
+  IDWriteFontFace_GetDesignGlyphMetrics(f_state->font_face, &glyph_idx, 1, &glyph_metrics, FALSE);
   
   DWRITE_FONT_METRICS font_metrics = {0};
-  f_state->font_face->GetMetrics(&font_metrics);
+  IDWriteFontFace_GetMetrics(f_state->font_face, &font_metrics);
   
   f32 scale   = F_FONT_SIZE / (float)font_metrics.designUnitsPerEm;
   f32 ascent  = font_metrics.ascent * scale;
@@ -335,7 +412,7 @@ f_bake_glyph(F_GlyphNode *node)
   u32 current_x = atlas->shelf_x;
   u32 current_y = atlas->shelf_y;
   
-  F_GlyphMetrics metrics = {};
+  F_GlyphMetrics metrics = {0};
   {
     const f32 uv_size    = 1.0f / F_ATLAS_SIZE;
     metrics.left_bearing = roundf(lsb - padding);
@@ -364,14 +441,14 @@ f_bake_glyph(F_GlyphNode *node)
     node->glyph_metrics = metrics;
   }
   
-  //- nb: Draw
-  HDC dc = f_state->bitmap_render_target->GetMemoryDC();
-  HBRUSH black_brush = CreateSolidBrush(RGB(0, 0, 0));
-  
+  //- nb: draw
+  HDC dc = IDWriteBitmapRenderTarget_GetMemoryDC(f_state->bitmap_render_target);
+  //HBRUSH black_brush = CreateSolidBrush(RGB(0, 0, 0));
+  HBRUSH black_brush = (HBRUSH)GetStockObject(BLACK_BRUSH);
   RECT fill_rect = {0, 0, (LONG)padded_w, (LONG)padded_h};
   FillRect(dc, &fill_rect, black_brush);
   
-  DWRITE_GLYPH_RUN glyph_run = {};
+  DWRITE_GLYPH_RUN glyph_run = {0};
   glyph_run.fontFace         = f_state->font_face;
   glyph_run.fontEmSize       = F_FONT_SIZE;
   glyph_run.glyphCount       = 1;
@@ -379,14 +456,16 @@ f_bake_glyph(F_GlyphNode *node)
   
   f32 draw_x = padding - lsb;
   f32 draw_y = padding + ascent - tsb;
-  RECT rect = {};
-  f_state->bitmap_render_target->DrawGlyphRun(draw_x, 
-                                              draw_y, 
-                                              DWRITE_MEASURING_MODE_NATURAL,
-                                              &glyph_run, 
-                                              f_state->base_rendering_params, 
-                                              0xFFFFFF, 
-                                              &rect);
+  RECT rect = {0};
+  IDWriteBitmapRenderTarget_DrawGlyphRun(f_state->bitmap_render_target,
+                                         draw_x,
+                                         draw_y,
+                                         DWRITE_MEASURING_MODE_NATURAL,
+                                         &glyph_run,
+                                         f_state->rendering_params_smooth_hinted,
+                                         0xFFFFFFFF,
+                                         &rect);
+  
   DIBSECTION dib = {0};
   HBITMAP bitmap = (HBITMAP)GetCurrentObject(dc, OBJ_BITMAP);
   GetObject(bitmap, sizeof(dib), &dib);
@@ -426,7 +505,7 @@ f_bake_glyph(F_GlyphNode *node)
   
   atlas->shelf_x += padded_w;
   
-  DeleteObject(black_brush);
+  //DeleteObject(black_brush);
   temp_end(temp);
 }
 

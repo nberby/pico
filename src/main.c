@@ -47,10 +47,10 @@ struct String8
   char *str;
   u64  size;
 };
-#define str8_lit(str) String8{str, sizeof(str) - 1} 
+#define str8_lit(str) (String8){str, sizeof(str) - 1} 
 #define String(str) str8_lit(str)
 
-global bool test_mode = false;
+global int test_mode = 0;
 
 ////////////////////////////////
 //~ nb: Arena
@@ -139,9 +139,10 @@ void temp_end(Temp temp)
 {
   arena_pop_to(temp.arena, temp.pos);
 }
+
 ////////////////////////////////
-#include "render.cpp"
-#include "font.cpp"
+#include "render.c"
+#include "font.c"
 ////////////////////////////////
 //~ nb: Message callback
 LRESULT CALLBACK WndProc(HWND hwnd,
@@ -173,7 +174,6 @@ LRESULT CALLBACK WndProc(HWND hwnd,
     }
     break;
     
-    
     case WM_SIZE:
     if(wParam == SIZE_MINIMIZED)
     {
@@ -191,7 +191,6 @@ LRESULT CALLBACK WndProc(HWND hwnd,
     else if(!in_sizemove)
     {
       r_window_size_changed(LOWORD(lParam), HIWORD(lParam));
-      
     }
     break;
     
@@ -231,8 +230,10 @@ LRESULT CALLBACK WndProc(HWND hwnd,
   }
   return 0;
 }
+
 ////////////////////////////////
 //~ nb: Entry point
+
 int WINAPI wWinMain(HINSTANCE hInstance, 
                     HINSTANCE hPrevInstance, 
                     PWSTR pCmdLine, 
@@ -241,10 +242,11 @@ int WINAPI wWinMain(HINSTANCE hInstance,
   UNREFERENCED_PARAMETER(hPrevInstance);
   UNREFERENCED_PARAMETER(pCmdLine);
   const char *class_name = "pico";
+  
   ////////////////////////////////
-  //- nb: Game Creation
   {
     //- nb Window class registration
+    
     WNDCLASSEX wc = {0};
     {
       wc.cbSize = sizeof(WNDCLASSEX);
@@ -258,6 +260,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
     RegisterClassEx(&wc);
     
     //- nb: Window creation
+    
     HWND hwnd = CreateWindowEx(WS_EX_NOREDIRECTIONBITMAP, // fix ugly resizing
                                class_name,
                                class_name,
@@ -270,6 +273,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
                                NULL);
     ////////////////////////////////
     //- nb: Subsystem inits
+    
     r_init();
     f_init();
     ////////////////////////////////
@@ -328,7 +332,6 @@ int WINAPI wWinMain(HINSTANCE hInstance,
     }
   }
   r_tex2d_release(magenta_texture);
-  
   f_destroy();
   r_destroy();
   return 0;
