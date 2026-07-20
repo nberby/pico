@@ -117,31 +117,35 @@ r_destroy()
   SAFE_RELEASE(r_state->framebuffer);
   SAFE_RELEASE(r_state->swapchain);
   
-  // nb: shader frees
+  //- nb: white texture
+  SAFE_RELEASE(r_tex2d_white.view);
+  
+  //- nb: shader frees
   SAFE_RELEASE(r_state->constant_buffers[0]);
   SAFE_RELEASE(r_state->pixel_shaders[0]);
   SAFE_RELEASE(r_state->input_layouts[0]);
   SAFE_RELEASE(r_state->vertex_shaders[0]);
   
+  //- nb: buffers
   SAFE_RELEASE(r_state->vertex_buffer);
   SAFE_RELEASE(r_state->index_buffer);
   SAFE_RELEASE(r_state->instance_buffer);
   
-  // nb: depth/stencil states
+  //- nb: depth/stencil states
   SAFE_RELEASE(r_state->plain_depth_stencil);
   SAFE_RELEASE(r_state->noop_depth_stencil);
   
-  // nb: samplers
+  //- nb: samplers
   SAFE_RELEASE(r_state->linear_sampler);
   SAFE_RELEASE(r_state->point_sampler);
   
-  // nb: blend states
+  //- nb: blend states
   SAFE_RELEASE(r_state->no_blend_state);
   SAFE_RELEASE(r_state->main_blend_state);
   
   SAFE_RELEASE(r_state->main_rasterizer);
   
-  // nb: dxgi
+  //- nb: dxgi
   SAFE_RELEASE(r_state->dxgi_device);
   SAFE_RELEASE(r_state->dxgi_adapter);
   SAFE_RELEASE(r_state->dxgi_factory);
@@ -447,6 +451,9 @@ r_create_device_resources()
     }
     r_state->instance_buffer = buffer;
   }
+  
+  //- nb: create white texture
+  r_create_white_texture();
 }
 
 void
@@ -652,7 +659,8 @@ r_set_transform(f32 x, f32 y, f32 scale_x, f32 scale_y)
 void
 r_submit_batch(const InstanceData *instance_data, u32 length, R_Handle texture)
 {
-  //- nb: Fill instance buffer
+  
+  //- nb: fill instance buffer
   D3D11_MAPPED_SUBRESOURCE mapped;
   {
     r_state->context->lpVtbl->Map(r_state->context, (ID3D11Resource*)r_state->instance_buffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
@@ -660,7 +668,7 @@ r_submit_batch(const InstanceData *instance_data, u32 length, R_Handle texture)
     r_state->context->lpVtbl->Unmap(r_state->context, (ID3D11Resource*)r_state->instance_buffer, 0);
   }
   
-  //- nb: Set buffers
+  //- nb: set buffers
   {
     UINT strides[2] = { sizeof(Vertex), sizeof(InstanceData) };
     UINT offsets[2] = { 0, 0 };
@@ -668,7 +676,7 @@ r_submit_batch(const InstanceData *instance_data, u32 length, R_Handle texture)
     r_state->context->lpVtbl->IASetVertexBuffers(r_state->context, 0, 2, buffers, strides, offsets);
   }
   
-  
+  //-nb: draw texture
   R_Tex2D *tex2d = r_tex2d_from_handle(texture);
   r_state->context->lpVtbl->PSSetShaderResources(r_state->context, 0, 1, &tex2d->view);
   r_state->context->lpVtbl->DrawIndexedInstanced(r_state->context, 
@@ -680,6 +688,20 @@ r_submit_batch(const InstanceData *instance_data, u32 length, R_Handle texture)
 }
 
 void
+r_draw_box(f32 x, f32 y, f32 w, f32 h, u32 color)
+{
+  InstanceData instance_data =
+  {
+    {x, y},
+    {w, h},
+    R_UV_FULL,
+    color
+  };
+  R_Handle texture = r_handle_from_tex2d(&r_tex2d_white);
+  r_submit_batch(&instance_data, 1, texture);
+}
+
+void
 r_draw_texture(R_Handle texture, f32 x, f32 y)
 {
   R_Tex2D *tex2d = r_tex2d_from_handle(texture);
@@ -687,7 +709,24 @@ r_draw_texture(R_Handle texture, f32 x, f32 y)
   {
     {x, y}, 
     {(float)tex2d->width, (float)tex2d->height}, 
-    {0, 0, 65535, 65535},
+    R_UV_FULL,
+    {0xffffffff}
+  };
+  r_submit_batch(&instance_data, 1, texture);
+}
+
+void
+r_draw_texture_centered(R_Handle texture)
+{
+  // TODO(nb): camera
+  R_Tex2D *tex2d = r_tex2d_from_handle(texture);
+  f32 x = (f32)(r_state->width / 2)  - (f32)(tex2d->width / 2);
+  f32 y = (f32)(r_state->height / 2) - (f32)(tex2d->height / 2);
+  InstanceData instance_data = 
+  {
+    {x, y}, 
+    {(float)tex2d->width, (float)tex2d->height}, 
+    R_UV_FULL,
     {0xffffffff}
   };
   r_submit_batch(&instance_data, 1, texture);
@@ -704,7 +743,7 @@ r_tex2d_from_handle(R_Handle handle)
 {
   R_Tex2D *texture = (R_Tex2D *)handle.U64[0];
   if(!texture)
-    texture = &r_d3d11_tex2d_nil;
+    texture = &r_tex2d_nil;
   return texture;
 }
 
@@ -761,7 +800,10 @@ r_tex2d_alloc(u32 w, u32 h, void *data)
   }
   
   r_state->device->lpVtbl->CreateTexture2D(r_state->device, &texture_desc, initial_data, &texture->texture);
-  r_state->device->lpVtbl->CreateShaderResourceView(r_state->device, (ID3D11Resource *)texture->texture, 0, &texture->view);
+  r_state->device->lpVtbl->CreateShaderResourceView(r_state->device, 
+                                                    (ID3D11Resource *)texture->texture, 
+                                                    0, 
+                                                    &texture->view);
   
   // TODO(nb): add more info: format, resource kind etc
   texture->width = w;
@@ -814,7 +856,7 @@ void
 r_tex2d_release(R_Handle handle)
 {
   R_Tex2D *texture = r_tex2d_from_handle(handle);
-  if(texture != &r_d3d11_tex2d_nil)
+  if(texture != &r_tex2d_nil)
   {
     // nb: Add to list of free textures
     texture->next = r_state->first_free_tex2d;
@@ -822,6 +864,38 @@ r_tex2d_release(R_Handle handle)
   }
   SAFE_RELEASE(texture->texture);
   SAFE_RELEASE(texture->view);
+}
+
+void
+r_create_white_texture()
+{
+  u32 white_pixel = 0xFFFFFFFF; 
+  
+  D3D11_TEXTURE2D_DESC desc = {0};
+  {
+    desc.Width = 1;
+    desc.Height = 1;
+    desc.MipLevels = 1;
+    desc.ArraySize = 1;
+    desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    desc.SampleDesc.Count = 1;
+    desc.Usage = D3D11_USAGE_IMMUTABLE;
+    desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+  }
+  D3D11_SUBRESOURCE_DATA init_data = {0};
+  {
+    init_data.pSysMem = &white_pixel;
+    init_data.SysMemPitch = sizeof(u32);
+  }
+  
+  ID3D11Texture2D* texture = NULL;
+  r_state->device->lpVtbl->CreateTexture2D(r_state->device, &desc, &init_data, &texture);
+  r_state->device->lpVtbl->CreateShaderResourceView(r_state->device, 
+                                                    (ID3D11Resource*)texture,
+                                                    NULL, 
+                                                    &r_tex2d_white.view);
+  
+  texture->lpVtbl->Release(texture);
 }
 
 void 

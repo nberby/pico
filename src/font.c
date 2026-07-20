@@ -10,7 +10,7 @@ f_frame()
 }
 
 void
-f_draw_string(String8 string, f32 start_x, f32 start_y)
+f_draw_string(String8 string, f32 start_x, f32 start_y, u32 color)
 {
   if(string.size == 0 || string.str == NULL)
   {
@@ -24,18 +24,14 @@ f_draw_string(String8 string, f32 start_x, f32 start_y)
   u32 batch_start_idx  = 0;
   u32 instance_count   = 0;
   f32 cursor_x         = start_x;
-  u64 i                = 0;
-  while(i < string.size)
+  
+  Temp temp = temp_begin(f_state->frame_arena);
+  String32 str32 = str32_from_8(temp.arena, string);
+  while(instance_count < str32.size)
   {
-    char *ptr = string.str + i;
-    u32 codepoint;
-    u32 advance = f_utf8_decode(ptr, &codepoint);
-    if(advance == 0)
-    {
-      advance += 1;
-    }
+    char *ptr = string.str + instance_count;
     
-    F_GlyphNode *node = f_insert_or_get_glyph(codepoint, NULL);
+    F_GlyphNode *node = f_insert_or_get_glyph(str32.str[instance_count], NULL);
     if(instance_count > 0 && node->atlas_id != active_atlas_id)
     {
       u32 batch_size = instance_count - batch_start_idx;
@@ -62,13 +58,12 @@ f_draw_string(String8 string, f32 start_x, f32 start_y)
       {x, y},
       {(f32)glyph.width, (f32)glyph.height}, 
       {glyph.u0, glyph.v0, uv_w, uv_h},
-      {0xffffffff}
+      {color}
     };
     
     
     instance_count++;
     cursor_x += (f32)glyph.advance;
-    i += advance;
   }
   if(instance_count > batch_start_idx)
   {
@@ -167,7 +162,7 @@ f_init()
   
   //- nb: make gdi interop
   IDWriteFactory_GetGdiInterop(f_state->factory, &f_state->gdi_interop);;
-  f_state->bitmap_render_target_dim = (iVec2){256, 256};
+  f_state->bitmap_render_target_dim = (iVec2){2056, 256};
   IDWriteGdiInterop_CreateBitmapRenderTarget(f_state->gdi_interop,
                                              0,
                                              f_state->bitmap_render_target_dim.x,
@@ -271,34 +266,57 @@ f_atlas_alloc()
   return atlas;
 }
 
-// NOTE(nb): does this work for all 4 bytes?
 internal u32
-f_utf8_decode(const char *ptr, u32 *out_codepoint)
+f_utf8_decode(u8 *ptr, u64 max_bytes, u32 *out_codepoint)
 {
-  u8 c = (u8)*ptr;
+  u8 c = ptr[0];
   if (c <= 0x7F) 
   {
     *out_codepoint = c;
     return 1;
   }
-  else if ((c & 0xE0) == 0xC0) 
+  // Check max_bytes before accessing ptr[1]
+  else if ((c & 0xE0) == 0xC0 && max_bytes >= 2) 
   {
-    *out_codepoint = ((c & 0x1F) << 6) | ((u8)ptr[1] & 0x3F);
+    *out_codepoint = ((c & 0x1F) << 6) | (ptr[1] & 0x3F);
     return 2;
   }
-  else if ((c & 0xF0) == 0xE0) 
+  // Check max_bytes before accessing ptr[2]
+  else if ((c & 0xF0) == 0xE0 && max_bytes >= 3) 
   {
-    *out_codepoint = ((c & 0x0F) << 12) | (((u8)ptr[1] & 0x3F) << 6) | ((u8)ptr[2] & 0x3F);
+    *out_codepoint = ((c & 0x0F) << 12) | ((ptr[1] & 0x3F) << 6) | ((ptr[2] & 0x3F));
     return 3;
   }
-  else if ((c & 0xF8) == 0xF0) 
+  // Check max_bytes before accessing ptr[3]
+  else if ((c & 0xF8) == 0xF0 && max_bytes >= 4) 
   {
-    *out_codepoint = ((c & 0x07) << 18) | (((u8)ptr[1] & 0x3F) << 12) | (((u8)ptr[2] & 0x3F) << 6) | ((u8)ptr[3] & 0x3F);
+    *out_codepoint = ((c & 0x07) << 18) | ((ptr[1] & 0x3F) << 12) | ((ptr[2] & 0x3F) << 6) | ((ptr[3] & 0x3F));
     return 4;
   }
   
   *out_codepoint = 0xFFFD; 
   return 1;
+}
+
+internal String32
+str32_from_8(Arena *arena, String8 str8)
+{
+  u32 *buffer = arena_push(arena, str8.size * sizeof(u32));
+  u64 count = 0;
+  
+  u8 *ptr = (u8*)str8.str;
+  u8 *opl = (u8*)str8.str + str8.size;
+  while(ptr < opl)
+  {
+    u32 codepoint;
+    u32 inc = f_utf8_decode(ptr, (u64)(opl - ptr), &codepoint); 
+    buffer[count] = codepoint;
+    count += 1;
+    ptr += inc;
+  }
+  
+  String32 result = {buffer, (u32)count};
+  return result;
 }
 
 internal F_GlyphNode *
@@ -365,8 +383,21 @@ f_bake_glyph(F_GlyphNode *node)
   
   // nb:gGet metrics
   DWRITE_GLYPH_METRICS glyph_metrics;
-  IDWriteFontFace_GetDesignGlyphMetrics(f_state->font_face, &glyph_idx, 1, &glyph_metrics, FALSE);
-  
+  /*IDWriteFontFace_GetDesignGlyphMetrics(f_state->font_face, 
+                                        &glyph_idx, 
+                                        1,
+                                        &glyph_metrics, 
+                                        FALSE);*/
+  IDWriteFontFace_GetGdiCompatibleGlyphMetrics(f_state->font_face, 
+                                               F_FONT_SIZE, // See note about points vs pixels below
+                                               1.0f, 
+                                               NULL, 
+                                               FALSE, 
+                                               &glyph_idx, 
+                                               1, 
+                                               &glyph_metrics, 
+                                               FALSE
+                                               );
   DWRITE_FONT_METRICS font_metrics = {0};
   IDWriteFontFace_GetMetrics(f_state->font_face, &font_metrics);
   
@@ -449,13 +480,14 @@ f_bake_glyph(F_GlyphNode *node)
   FillRect(dc, &fill_rect, black_brush);
   
   DWRITE_GLYPH_RUN glyph_run = {0};
-  glyph_run.fontFace         = f_state->font_face;
-  glyph_run.fontEmSize       = F_FONT_SIZE;
-  glyph_run.glyphCount       = 1;
-  glyph_run.glyphIndices     = &glyph_idx;
-  
-  f32 draw_x = padding - lsb;
-  f32 draw_y = padding + ascent - tsb;
+  {
+    glyph_run.fontFace         = f_state->font_face;
+    glyph_run.fontEmSize       = F_FONT_SIZE;
+    glyph_run.glyphCount       = 1;
+    glyph_run.glyphIndices     = &glyph_idx;
+  }
+  f32 draw_x = roundf(padding - lsb);
+  f32 draw_y = roundf(padding + ascent - tsb);
   RECT rect = {0};
   IDWriteBitmapRenderTarget_DrawGlyphRun(f_state->bitmap_render_target,
                                          draw_x,
@@ -510,23 +542,119 @@ f_bake_glyph(F_GlyphNode *node)
 }
 
 internal void
-f_bake_string(String8 string)
+f_bake_glyphs(String8 string)
 {
+  Temp temp = temp_begin(f_state->frame_arena);
+  String32 str32 = str32_from_8(temp.arena, string);
   u64 i = 0;
-  while(i < string.size)
+  while(i < str32.size)
   {
-    char *ptr = string.str + i;
-    
-    u32 codepoint;
-    u32 advance = f_utf8_decode(ptr, &codepoint);
-    
-    // nb: if we get an invalid advance somehow, increment by 1 to avoid 
-    // getting stuck
-    if(advance == 0)
-    {
-      advance = 1; 
-    }
-    f_insert_or_get_glyph(codepoint, NULL);
-    i += advance;
+    f_insert_or_get_glyph(str32.str[i], NULL);
+    i++;
   }
+}
+
+internal R_Handle
+r_bake_string(String8 string)
+{
+  R_Handle result = {0};
+  if(string.size == 0) 
+  {
+    return result;
+  }
+  
+  Temp temp = temp_begin(f_state->frame_arena);
+  String32 str32 = str32_from_8(temp.arena, string);
+  
+  u16 *glyph_indices = arena_push(temp.arena, str32.size * sizeof(u16));
+  IDWriteFontFace_GetGlyphIndices(f_state->font_face, str32.str, str32.size, glyph_indices);
+  
+  DWRITE_FONT_METRICS font_metrics = {0};
+  IDWriteFontFace_GetMetrics(f_state->font_face, &font_metrics);
+  
+  f32 scale   = F_FONT_SIZE / (float)font_metrics.designUnitsPerEm;
+  f32 ascent  = font_metrics.ascent * scale;
+  f32 descent = font_metrics.descent * scale;
+  
+  DWRITE_GLYPH_METRICS *glyph_metrics = arena_push(temp.arena, 
+                                                   str32.size * sizeof(DWRITE_GLYPH_METRICS));
+  IDWriteFontFace_GetGdiCompatibleGlyphMetrics(f_state->font_face, 
+                                               F_FONT_SIZE, 
+                                               1.0f, // pixelsPerDip
+                                               NULL, 
+                                               FALSE, 
+                                               glyph_indices, 
+                                               str32.size, 
+                                               glyph_metrics, 
+                                               FALSE);
+  
+  f32 total_advance = 0;
+  for(u32 i = 0; i < str32.size; i++)
+  {
+    
+    // nb: Even with GDI-compatible metrics, the returned values are in design units, 
+    // so we still must multiply by 'scale' to get pixels
+    total_advance += (f32)glyph_metrics[i].advanceWidth * scale;
+  }
+  
+  u32 padding = 2;
+  u32 padded_w = (u32)ceilf(total_advance) + (padding * 2);
+  u32 padded_h = (u32)ceilf(ascent + descent) + (padding * 2);
+  
+  // NOTE(nb): render target needs to be large enough
+  HDC dc = IDWriteBitmapRenderTarget_GetMemoryDC(f_state->bitmap_render_target);
+  HBRUSH black_brush = (HBRUSH)GetStockObject(BLACK_BRUSH);
+  RECT fill_rect = {0, 0, (LONG)padded_w, (LONG)padded_h};
+  FillRect(dc, &fill_rect, black_brush);
+  
+  //- nb: glyph run
+  DWRITE_GLYPH_RUN glyph_run = {0};
+  {
+    glyph_run.fontFace     = f_state->font_face;
+    glyph_run.fontEmSize   = F_FONT_SIZE;
+    glyph_run.glyphCount   = str32.size;
+    glyph_run.glyphIndices = glyph_indices;
+    // nb: Leave this null for automatic spacing and kerning
+    //glyph_run.glyphAdvances = NULL;
+  }
+  
+  f32 draw_x = roundf((f32)padding);
+  f32 draw_y = roundf((f32)padding + ascent);
+  
+  RECT bounds_rect = {0};
+  IDWriteBitmapRenderTarget_DrawGlyphRun(f_state->bitmap_render_target,
+                                         draw_x,
+                                         draw_y,
+                                         DWRITE_MEASURING_MODE_NATURAL,
+                                         &glyph_run,
+                                         f_state->rendering_params_smooth_unhinted,
+                                         0xFFFFFFFF, // Foreground color
+                                         &bounds_rect);
+  
+  DIBSECTION dib = {0};
+  HBITMAP bitmap = (HBITMAP)GetCurrentObject(dc, OBJ_BITMAP);
+  GetObject(bitmap, sizeof(dib), &dib);
+  u8 *src_pixels = (u8*)dib.dsBm.bmBits;
+  u32 src_pitch  = dib.dsBm.bmWidthBytes;
+  
+  u8 *upload_buffer = arena_push(temp.arena, padded_w * padded_h * 4);
+  
+  for(u32 y = 0; y < padded_h; y++)
+  {
+    for(u32 x = 0; x < padded_w; x++)
+    {
+      u8 *src_pixel = src_pixels + (y * src_pitch) + (x * 4);
+      u8 intensity  = src_pixel[0]; 
+      
+      u32 upload_idx = (y * padded_w + x) * 4;
+      upload_buffer[upload_idx + 0] = 255;
+      upload_buffer[upload_idx + 1] = 255;
+      upload_buffer[upload_idx + 2] = 255;
+      upload_buffer[upload_idx + 3] = intensity; // Write to Alpha channel
+    }
+  }
+  
+  result = r_tex2d_alloc(padded_w, padded_h, upload_buffer);
+  temp_end(temp);
+  return result;
 }

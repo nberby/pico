@@ -2,6 +2,7 @@
 #include <windows.h>
 
 #pragma comment(lib, "user32")
+#pragma comment(lib, "ole32")
 
 
 #include <intrin.h>
@@ -40,16 +41,35 @@ typedef double      f64;
 #include "linmath.h"
 
 ////////////////////////////////
-//~ nb: String
+//~ nb: string utilities
+
+//- nb: String8
 typedef struct String8 String8;
 struct String8
 {
   char *str;
   u64  size;
 };
-#define str8_lit(str) (String8){str, sizeof(str) - 1} 
+#define str8_lit(str) (String8){str, sizeof(str) - 1}
 #define String(str) str8_lit(str)
 
+//- nb: String16
+typedef struct String16 String16;
+struct String16
+{
+  u16 *str;
+  u64 size;
+};
+#define str16_lit(str) (String16){str, sizeof(str) - 1}
+
+//- nb: String32
+typedef struct String32 String32;
+struct String32
+{
+  u32 *str;
+  u64 size;
+};
+#define str32_lit(str) (String32){str, sizeof(str) - 1}
 global int test_mode = 0;
 
 ////////////////////////////////
@@ -144,8 +164,12 @@ void temp_end(Temp temp)
 }
 
 ////////////////////////////////
+
+//- nb: includes
 #include "render.c"
 #include "font.c"
+#include "loader.c"
+
 ////////////////////////////////
 //~ nb: Message callback
 LRESULT CALLBACK WndProc(HWND hwnd,
@@ -279,6 +303,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
     //- nb: subsystem inits
     r_init();
     f_init();
+    l_init();
     ////////////////////////////////
     r_set_window(hwnd, 976, 680);
     // NOTE(nb): ShowWindow() issues a WM_SIZE event, which will create size dependant resources for us 
@@ -286,6 +311,8 @@ int WINAPI wWinMain(HINSTANCE hInstance,
   }
   ////////////////////////////////
   
+  R_Handle texture = l_load_image_from_file(str16_lit(L"image.png"));
+  R_Handle test_texture = r_bake_string(String("fiviwi The quick brown fox jumps over the lazy dog"));
   // nb: Magenta texture
   unsigned char data[] = {
     0x00, 0x00, 0x00, 0xff,
@@ -298,7 +325,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
   {
     {0, 0},
     {100, 100},
-    {0, 0, 65535, 65535},
+    R_UV_FULL,
     {0xffffffff},
   };
   ////////////////////////////////
@@ -315,7 +342,12 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       float colors[4] = {0.0f, 0.0f, 0.0f, 1.0f};
       r_clear(colors);
       ////////////////////////////////
-      r_submit_batch(&idata, 1, magenta_texture);
+      r_draw_texture_centered(texture);
+      r_draw_texture(test_texture, 0, 200);
+      //r_submit_batch(&idata, 1, magenta_texture);
+      //r_draw_box(10, r_state->height - 70, 200, 60, 0x80ffff80);
+      //f_draw_string(String("Test drawing"), 12, r_state->height - 70, 0xffffffff);
+      
       F_Atlas *atlas = f_state->atlas;
       for(u32 idx = 0; atlas != NULL; idx++)
       {
@@ -324,7 +356,10 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       }
       if(test_mode)
       {
-        f_draw_string(String("The quick brown fox jumps over the lazy dog"), 100, 200);
+        f_draw_string(String("Registers"), 
+                      0, 
+                      250,
+                      0xffffffff);
       }
       
       ////////////////////////////////
@@ -335,7 +370,9 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       WaitMessage();
     }
   }
+  r_tex2d_release(texture);
   r_tex2d_release(magenta_texture);
+  l_destroy();
   f_destroy();
   r_destroy();
   return 0;

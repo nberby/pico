@@ -247,7 +247,7 @@ static inline UINT32                            IDWriteFont_Release             
 //- nb: constants
 #define F_ATLAS_SIZE     512
 #define F_GLYPH_MAP_SIZE 256
-#define F_FONT_SIZE      24 * 96.0f / 72.0f
+#define F_FONT_SIZE      12 * 96.0f / 72.0f
 
 typedef struct F_GlyphMetrics F_GlyphMetrics;
 struct F_GlyphMetrics
@@ -318,15 +318,18 @@ void f_init();
 void f_destroy();
 void f_frame();
 
-void f_draw_string(String8 string, f32 x, f32 y);
+void f_draw_string(String8 string, f32 x, f32 y, u32 color);
 
-global F_State *f_state = {0};
+global F_State *f_state = 0;
 global F_GlyphNode f_glyph_node_nil = {&f_glyph_node_nil};
 
 internal F_Atlas *f_atlas_alloc();
-internal u32 f_utf8_decode(const char *ptr, u32 *out_codepoint);
-internal void f_bake_string(String8 string);
+internal u32 f_utf8_decode(u8 *ptr, u64 max_bytes, u32 *out_codepoint);
+internal String32 str32_from_8(Arena *arena, String8 str8);
+// TODO(nb): use this for labels?
+internal R_Handle f_bake_string(String8 string);
 internal void f_bake_glyph(F_GlyphNode *node);
+internal void f_bake_glyphs(String8 str);
 internal F_GlyphNode *f_get_glyph(u32 codepoint);
 internal F_GlyphNode *f_insert_or_get_glyph(u32 codepoint, BOOL *inserted);
 #endif //FONT_H

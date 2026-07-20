@@ -6,6 +6,8 @@
 #include <d3d11_3.h>
 
 #define R_MAX_INSTANCE_DATA_COUNT 2048
+// nb: full range of the UV
+#define R_UV_FULL {0, 0, 65535, 65535}
 
 #pragma pack(push, 1)
 typedef struct InstanceData InstanceData;
@@ -101,11 +103,14 @@ void r_handle_device_lost();
 void r_set_transform(f32 x, f32 y, f32 scale_x, f32 scale_y);
 void r_submit_batch(const InstanceData *data, u32 data_len, R_Handle texture);
 void r_draw_texture(R_Handle texture, f32 x, f32 y);
+void r_draw_texture_centered(R_Handle texture);
 void r_clear(const float *color);
 void r_present();
 
 R_Handle r_tex2d_alloc(u32 w, u32 h, void *data);
+void r_tex2d_release(R_Handle handle);
 void r_update_subregion(R_Handle, u32 x, u32 y, u32 w, u32 h, void *data);
+
 // nb: converts 4 floats to 4 shorts, for use as UV rects
 void r_pack_uv_rect_simd(const f32 *uv_in, u16 *uv_out);
 
@@ -113,8 +118,10 @@ void r_pack_uv_rect_simd(const f32 *uv_in, u16 *uv_out);
 //~ nb: Helper functions
 internal R_Tex2D *r_tex2d_from_handle(R_Handle handle);
 internal R_Handle r_handle_from_tex2d(R_Tex2D *texture);
+internal void r_create_white_texture();
 
-global R_State *r_state = {0};
-global R_Tex2D r_d3d11_tex2d_nil = {&r_d3d11_tex2d_nil};
+global R_State *r_state = 0;
+global R_Tex2D r_tex2d_nil = {&r_tex2d_nil};
+global R_Tex2D r_tex2d_white = {&r_tex2d_nil};
 
 #endif //RENDER_H
