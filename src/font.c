@@ -103,6 +103,7 @@ f_init()
   {
     f32 gamma = IDWriteRenderingParams_GetGamma(f_state->base_rendering_params);
     f32 enhanced_contrast = IDWriteRenderingParams_GetEnhancedContrast(f_state->base_rendering_params);
+    
     IDWriteFactory2_CreateCustomRenderingParams2((IDWriteFactory2*)f_state->factory,
                                                  gamma,
                                                  enhanced_contrast,
@@ -383,21 +384,15 @@ f_bake_glyph(F_GlyphNode *node)
   
   // nb:gGet metrics
   DWRITE_GLYPH_METRICS glyph_metrics;
-  /*IDWriteFontFace_GetDesignGlyphMetrics(f_state->font_face, 
-                                        &glyph_idx, 
-                                        1,
-                                        &glyph_metrics, 
-                                        FALSE);*/
   IDWriteFontFace_GetGdiCompatibleGlyphMetrics(f_state->font_face, 
                                                F_FONT_SIZE, // See note about points vs pixels below
                                                1.0f, 
-                                               NULL, 
-                                               FALSE, 
+                                               0, 
+                                               1, 
                                                &glyph_idx, 
                                                1, 
                                                &glyph_metrics, 
-                                               FALSE
-                                               );
+                                               0);
   DWRITE_FONT_METRICS font_metrics = {0};
   IDWriteFontFace_GetMetrics(f_state->font_face, &font_metrics);
   
@@ -581,12 +576,12 @@ r_bake_string(String8 string)
   IDWriteFontFace_GetGdiCompatibleGlyphMetrics(f_state->font_face, 
                                                F_FONT_SIZE, 
                                                1.0f, // pixelsPerDip
-                                               NULL, 
-                                               FALSE, 
+                                               0, 
+                                               1, 
                                                glyph_indices, 
                                                str32.size, 
                                                glyph_metrics, 
-                                               FALSE);
+                                               0);
   
   f32 total_advance = 0;
   for(u32 i = 0; i < str32.size; i++)
@@ -627,7 +622,7 @@ r_bake_string(String8 string)
                                          draw_y,
                                          DWRITE_MEASURING_MODE_NATURAL,
                                          &glyph_run,
-                                         f_state->rendering_params_smooth_unhinted,
+                                         f_state->rendering_params_smooth_hinted,
                                          0xFFFFFFFF, // Foreground color
                                          &bounds_rect);
   

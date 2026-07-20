@@ -312,7 +312,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
   ////////////////////////////////
   
   R_Handle texture = l_load_image_from_file(str16_lit(L"image.png"));
-  R_Handle test_texture = r_bake_string(String("fiviwi The quick brown fox jumps over the lazy dog"));
+  R_Handle test_texture = r_bake_string(String("Watch Pins"));
   // nb: Magenta texture
   unsigned char data[] = {
     0x00, 0x00, 0x00, 0xff,
@@ -356,7 +356,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       }
       if(test_mode)
       {
-        f_draw_string(String("Registers"), 
+        f_draw_string(String("Watch Pins"), 
                       0, 
                       250,
                       0xffffffff);
