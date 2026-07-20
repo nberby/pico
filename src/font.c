@@ -17,7 +17,7 @@ f_draw_string(String8 string, f32 start_x, f32 start_y)
     return;
   }
   
-  InstanceData *instance_data = (InstanceData*)arena_push(f_state->frame_arena, sizeof(InstanceData) * string.size);
+  InstanceData *instance_data = arena_push(f_state->frame_arena, sizeof(InstanceData) * string.size);
   
   u32 active_atlas_id = 0;
   R_Handle active_texture;
@@ -84,11 +84,11 @@ f_init()
 {
   AssertPow2(F_GLYPH_MAP_SIZE);
   Arena *arena = arena_alloc();
-  f_state = (F_State*)arena_push(arena, sizeof(F_State));
+  f_state = arena_push(arena, sizeof(F_State));
   f_state->arena = arena;
   f_state->frame_arena = arena_alloc();
   // NOTE(nb): separate arena for the glyphs?
-  f_state->glyph_map = (F_GlyphNode**)arena_push(arena, sizeof(F_GlyphNode*) * F_GLYPH_MAP_SIZE);
+  f_state->glyph_map = arena_push(arena, sizeof(F_GlyphNode*) * F_GLYPH_MAP_SIZE);
   
   //- nb: Create factory
   HRESULT hr = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,
@@ -241,11 +241,11 @@ internal F_Atlas*
 f_atlas_alloc()
 {
   OutputDebugString("f_atlas_alloc(): Atlas allocated\n");
-  F_Atlas *atlas = (F_Atlas*)arena_push(f_state->arena, sizeof(F_Atlas));
+  F_Atlas *atlas = arena_push(f_state->arena, sizeof(F_Atlas));
   {
     atlas->next = NULL;
     atlas->texture = r_tex2d_alloc(F_ATLAS_SIZE, F_ATLAS_SIZE, NULL);
-    atlas->cpu_buffer = (u8*)arena_push(f_state->arena, F_ATLAS_SIZE * F_ATLAS_SIZE * 4);
+    atlas->cpu_buffer = arena_push(f_state->arena, F_ATLAS_SIZE * F_ATLAS_SIZE * 4);
     atlas->shelf_x = 0;
     atlas->shelf_y = 0;
     atlas->shelf_h = 0;
@@ -338,7 +338,7 @@ f_insert_or_get_glyph(u32 codepoint, BOOL *inserted)
   }
   
   // nb: no hits, bake it and insert
-  F_GlyphNode *node = (F_GlyphNode*)arena_push(f_state->arena, sizeof(F_GlyphNode));
+  F_GlyphNode *node = arena_push(f_state->arena, sizeof(F_GlyphNode));
   node->next = NULL;
   node->codepoint = codepoint;
   f_bake_glyph(node);
@@ -473,7 +473,7 @@ f_bake_glyph(F_GlyphNode *node)
   u32 src_pitch  = dib.dsBm.bmWidthBytes;
   
   Temp temp = temp_begin(f_state->frame_arena);
-  u8 *upload_buffer = (u8*)arena_push(temp.arena, padded_w * padded_h * 4);
+  u8 *upload_buffer = arena_push(temp.arena, padded_w * padded_h * 4);
   
   for(u32 y = 0; y < padded_h; y++)
   {

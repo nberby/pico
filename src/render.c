@@ -99,7 +99,7 @@ void
 r_init()
 {
   Arena *arena = arena_alloc();
-  r_state = (R_State*)arena_push(arena, sizeof(R_State));
+  r_state = arena_push(arena, sizeof(R_State));
   r_state->arena = arena;
   r_create_device_resources();
 }
@@ -716,7 +716,6 @@ r_handle_from_tex2d(R_Tex2D *texture)
   return handle;
 }
 
-
 R_Handle
 r_tex2d_alloc(u32 w, u32 h, void *data)
 {
@@ -725,7 +724,7 @@ r_tex2d_alloc(u32 w, u32 h, void *data)
   texture = r_state->first_free_tex2d;
   if(!texture)
   {
-    texture = (R_Tex2D*)arena_push(r_state->arena, sizeof(R_Tex2D));
+    texture = arena_push(r_state->arena, sizeof(R_Tex2D));
   }
   else
   {

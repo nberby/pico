@@ -89,11 +89,13 @@ void *arena_push(Arena *arena, u64 size)
 {
   u64 pos_pre = AlignPow2(arena->pos, 16);
   u64 pos_pst = pos_pre + size;
+  
   // TODO(nb): chain more arenas
   if(pos_pst > arena->reserved)
   {
     __debugbreak();
   }
+  
   // nb: commit new pages
   if(arena->committed < pos_pst)
   {
@@ -106,6 +108,7 @@ void *arena_push(Arena *arena, u64 size)
     VirtualAlloc(cmt_ptr, cmt_size, MEM_COMMIT, PAGE_READWRITE);
     arena->committed = cmt_pst_clamped;
   }
+  
   // nb: return the start of the allocation, then update the cursor
   void *result = (u8*)arena + pos_pre;
   arena->pos = pos_pst;
@@ -245,8 +248,8 @@ int WINAPI wWinMain(HINSTANCE hInstance,
   
   ////////////////////////////////
   {
-    //- nb Window class registration
     
+    //- nb window class registration
     WNDCLASSEX wc = {0};
     {
       wc.cbSize = sizeof(WNDCLASSEX);
@@ -259,8 +262,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
     
     RegisterClassEx(&wc);
     
-    //- nb: Window creation
-    
+    //- nb: window creation
     HWND hwnd = CreateWindowEx(WS_EX_NOREDIRECTIONBITMAP, // fix ugly resizing
                                class_name,
                                class_name,
@@ -271,9 +273,10 @@ int WINAPI wWinMain(HINSTANCE hInstance,
                                NULL,
                                hInstance,
                                NULL);
-    ////////////////////////////////
-    //- nb: Subsystem inits
     
+    ////////////////////////////////
+    
+    //- nb: subsystem inits
     r_init();
     f_init();
     ////////////////////////////////
@@ -282,6 +285,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
     ShowWindow(hwnd, nCmdShow);
   }
   ////////////////////////////////
+  
   // nb: Magenta texture
   unsigned char data[] = {
     0x00, 0x00, 0x00, 0xff,

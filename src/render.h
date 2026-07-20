@@ -46,7 +46,7 @@ struct R_State
   HWND                     hwnd;
   R_Tex2D                 *first_free_tex2d;
   
-  //- nb: Window
+  //- nb: window
   IDXGISwapChain1         *swapchain;
   ID3D11Texture2D         *framebuffer;
   ID3D11RenderTargetView  *framebuffer_rtv;
@@ -60,6 +60,7 @@ struct R_State
   Mat4                    world;
   Mat4                    final_transform;
   ////////////////////////////////
+  
   //- nb: D3D11 context
   ID3D11Device            *base_device;
   ID3D11DeviceContext     *base_context;
@@ -78,7 +79,8 @@ struct R_State
   ID3D11DepthStencilState *noop_depth_stencil;
   ID3D11DepthStencilState *plain_depth_stencil;
   ////////////////////////////////
-  //- nb: Shaders
+  
+  //- nb: shaders
   ID3D11VertexShader      *vertex_shaders[1];
   ID3D11InputLayout       *input_layouts[1];
   ID3D11PixelShader       *pixel_shaders[1];
