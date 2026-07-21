@@ -95,7 +95,7 @@ const char hlsl[] =
 "    return input.color * tex;                              \n"
 "}                                                          \n";
 
-void 
+internal void 
 r_init()
 {
   Arena *arena = arena_alloc();
@@ -104,7 +104,7 @@ r_init()
   r_create_device_resources();
 }
 
-void
+internal void
 r_destroy()
 {
   if(r_state->context)
@@ -159,7 +159,7 @@ r_destroy()
   arena_release(r_state->arena);
 }
 
-void
+internal void
 r_create_device_resources()
 {
   OutputDebugString("r_create_device_resources()\n");
@@ -456,7 +456,7 @@ r_create_device_resources()
   r_create_white_texture();
 }
 
-void
+internal void
 r_create_window_size_dependent_resources()
 {
   OutputDebugString("r_create_window_size_dependent_resources()\n");
@@ -563,7 +563,7 @@ r_create_window_size_dependent_resources()
   r_state->context->lpVtbl->OMSetBlendState(r_state->context, r_state->main_blend_state, NULL, 0xffffffff);
 } 
 
-void
+internal void
 r_set_window(void *window_handle, u32 width, u32 height)
 {
   r_state->hwnd = (HWND)window_handle;
@@ -571,7 +571,7 @@ r_set_window(void *window_handle, u32 width, u32 height)
   r_state->height = height;
 }
 
-void
+internal void
 r_window_size_changed(u32 width, u32 height)
 {
   // only resize if the size differs
@@ -590,7 +590,7 @@ r_window_size_changed(u32 width, u32 height)
   }*/
 }
 
-void
+internal void
 r_handle_device_lost()
 {
 #ifdef _DEBUG
@@ -605,14 +605,14 @@ r_handle_device_lost()
   r_create_window_size_dependent_resources();
 }
 
-void
+internal void
 r_clear(const float *color)
 {
   r_state->context->lpVtbl->OMSetRenderTargets(r_state->context, 1, &r_state->framebuffer_rtv, NULL);
   r_state->context->lpVtbl->ClearRenderTargetView(r_state->context, r_state->framebuffer_rtv, color);
 }
 
-void 
+internal void 
 r_present()
 {
   HRESULT hr = r_state->swapchain->lpVtbl->Present(r_state->swapchain, 1, 0);
@@ -631,7 +631,7 @@ r_present()
   }
 }
 
-void 
+internal void 
 r_set_transform(f32 x, f32 y, f32 scale_x, f32 scale_y)
 {
   r_state->translation = mat4_translation(x, y, 0.0f);
@@ -656,7 +656,7 @@ r_set_transform(f32 x, f32 y, f32 scale_x, f32 scale_y)
   
 }
 
-void
+internal void
 r_submit_batch(const InstanceData *instance_data, u32 length, R_Handle texture)
 {
   
@@ -687,7 +687,7 @@ r_submit_batch(const InstanceData *instance_data, u32 length, R_Handle texture)
                                                  0);            // start instance loc
 }
 
-void
+internal void
 r_draw_box(f32 x, f32 y, f32 w, f32 h, u32 color)
 {
   InstanceData instance_data =
@@ -701,7 +701,7 @@ r_draw_box(f32 x, f32 y, f32 w, f32 h, u32 color)
   r_submit_batch(&instance_data, 1, texture);
 }
 
-void
+internal void
 r_draw_texture(R_Handle texture, f32 x, f32 y)
 {
   R_Tex2D *tex2d = r_tex2d_from_handle(texture);
@@ -715,7 +715,7 @@ r_draw_texture(R_Handle texture, f32 x, f32 y)
   r_submit_batch(&instance_data, 1, texture);
 }
 
-void
+internal void
 r_draw_texture_centered(R_Handle texture)
 {
   // TODO(nb): camera
@@ -755,7 +755,7 @@ r_handle_from_tex2d(R_Tex2D *texture)
   return handle;
 }
 
-R_Handle
+internal R_Handle
 r_tex2d_alloc(u32 w, u32 h, void *data)
 {
   R_Tex2D *texture;
@@ -813,7 +813,7 @@ r_tex2d_alloc(u32 w, u32 h, void *data)
   return handle;
 }
 
-void
+internal void
 r_tex2d_update_subregion(R_Handle handle, 
                          u32 x, u32 y, 
                          u32 width, u32 height, 
@@ -852,7 +852,7 @@ r_tex2d_update_subregion(R_Handle handle,
                                               );
 }
 
-void 
+internal void 
 r_tex2d_release(R_Handle handle)
 {
   R_Tex2D *texture = r_tex2d_from_handle(handle);
@@ -866,7 +866,7 @@ r_tex2d_release(R_Handle handle)
   SAFE_RELEASE(texture->view);
 }
 
-void
+internal void
 r_create_white_texture()
 {
   u32 white_pixel = 0xFFFFFFFF; 
@@ -898,7 +898,7 @@ r_create_white_texture()
   texture->lpVtbl->Release(texture);
 }
 
-void 
+internal void 
 r_pack_uv_rect_simd(const f32 *uv_in, u16 *uv_out)
 {
   // nb: load 4 floats

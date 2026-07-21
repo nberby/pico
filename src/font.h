@@ -314,17 +314,16 @@ struct F_State
   F_GlyphNode               **glyph_map;
 };
 
-void f_init();
-void f_destroy();
-void f_frame();
+internal void f_init();
+internal void f_destroy();
+internal void f_frame();
 
-void f_draw_string(String8 string, f32 x, f32 y, u32 color);
+internal void f_draw_string(String8 string, f32 x, f32 y, u32 color);
 
 global F_State *f_state = 0;
 global F_GlyphNode f_glyph_node_nil = {&f_glyph_node_nil};
 
 internal F_Atlas *f_atlas_alloc();
-internal u32 f_utf8_decode(u8 *ptr, u64 max_bytes, u32 *out_codepoint);
 internal String32 str32_from_8(Arena *arena, String8 str8);
 internal void f_bake_glyph(F_GlyphNode *node);
 internal void f_bake_glyphs(String8 str);

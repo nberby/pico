@@ -38,38 +38,7 @@ typedef double      f64;
 #define ClampBot(X,B) Max(X,B)
 #define Clamp(A,X,B) (((X)<(A))?(A):((X)>(B))?(B):(X))
 
-#include "linmath.h"
 
-////////////////////////////////
-//~ nb: string utilities
-
-//- nb: String8
-typedef struct String8 String8;
-struct String8
-{
-  char *str;
-  u64  size;
-};
-#define str8_lit(str) (String8){str, sizeof(str) - 1}
-#define String(str) str8_lit(str)
-
-//- nb: String16
-typedef struct String16 String16;
-struct String16
-{
-  u16 *str;
-  u64 size;
-};
-#define str16_lit(str) (String16){str, sizeof(str) - 1}
-
-//- nb: String32
-typedef struct String32 String32;
-struct String32
-{
-  u32 *str;
-  u64 size;
-};
-#define str32_lit(str) (String32){str, sizeof(str) - 1}
 global int test_mode = 0;
 
 ////////////////////////////////
@@ -166,6 +135,9 @@ void temp_end(Temp temp)
 ////////////////////////////////
 
 //- nb: includes
+#include "linmath.h"
+
+#include "stringutil.c"
 #include "render.c"
 #include "font.c"
 #include "loader.c"

@@ -2,7 +2,7 @@
 
 #pragma comment(lib, "windowscodecs")
 
-void
+internal void
 l_init()
 {
   Arena *arena = arena_alloc();
@@ -11,7 +11,7 @@ l_init()
   l_create_wic();
 }
 
-void
+internal void
 l_destroy()
 {
   SAFE_RELEASE(l_state->wic_factory);
@@ -19,7 +19,7 @@ l_destroy()
   arena_release(l_state->arena);
 }
 
-void
+internal void
 l_create_wic()
 {
   HRESULT hr = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
@@ -30,7 +30,7 @@ l_create_wic()
                         (void**)&l_state->wic_factory);
 }
 
-R_Handle
+internal R_Handle
 l_load_image_from_file(String16 filename)
 {
   // TODO(nb): error checking

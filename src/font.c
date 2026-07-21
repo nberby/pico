@@ -3,13 +3,13 @@
 #pragma comment(lib, "gdi32")
 #pragma comment(lib, "dwrite")
 
-void 
+internal void 
 f_frame()
 {
   arena_clear(f_state->frame_arena);
 }
 
-void
+internal void
 f_draw_string(String8 string, f32 start_x, f32 start_y, u32 color)
 {
   if(string.size == 0 || string.str == NULL)
@@ -74,7 +74,7 @@ f_draw_string(String8 string, f32 start_x, f32 start_y, u32 color)
 }
 
 // TODO(nb): CJK support
-void 
+internal void 
 f_init()
 {
   AssertPow2(F_GLYPH_MAP_SIZE);
@@ -207,7 +207,7 @@ f_init()
   f_atlas_alloc();
 }
 
-void
+internal void
 f_destroy()
 {
   IDWriteFontFace_Release(f_state->font_face);
@@ -267,38 +267,6 @@ f_atlas_alloc()
   return atlas;
 }
 
-internal u32
-f_utf8_decode(u8 *ptr, u64 max_bytes, u32 *out_codepoint)
-{
-  u8 c = ptr[0];
-  if (c <= 0x7F) 
-  {
-    *out_codepoint = c;
-    return 1;
-  }
-  // Check max_bytes before accessing ptr[1]
-  else if ((c & 0xE0) == 0xC0 && max_bytes >= 2) 
-  {
-    *out_codepoint = ((c & 0x1F) << 6) | (ptr[1] & 0x3F);
-    return 2;
-  }
-  // Check max_bytes before accessing ptr[2]
-  else if ((c & 0xF0) == 0xE0 && max_bytes >= 3) 
-  {
-    *out_codepoint = ((c & 0x0F) << 12) | ((ptr[1] & 0x3F) << 6) | ((ptr[2] & 0x3F));
-    return 3;
-  }
-  // Check max_bytes before accessing ptr[3]
-  else if ((c & 0xF8) == 0xF0 && max_bytes >= 4) 
-  {
-    *out_codepoint = ((c & 0x07) << 18) | ((ptr[1] & 0x3F) << 12) | ((ptr[2] & 0x3F) << 6) | ((ptr[3] & 0x3F));
-    return 4;
-  }
-  
-  *out_codepoint = 0xFFFD; 
-  return 1;
-}
-
 internal String32
 str32_from_8(Arena *arena, String8 str8)
 {
@@ -309,11 +277,10 @@ str32_from_8(Arena *arena, String8 str8)
   u8 *opl = (u8*)str8.str + str8.size;
   while(ptr < opl)
   {
-    u32 codepoint;
-    u32 inc = f_utf8_decode(ptr, (u64)(opl - ptr), &codepoint); 
-    buffer[count] = codepoint;
+    UnicodeDecode decode = utf8_decode(ptr, (u64)(opl - ptr));
+    buffer[count] = decode.codepoint;
     count += 1;
-    ptr += inc;
+    ptr += decode.increment;
   }
   
   String32 result = {buffer, (u32)count};

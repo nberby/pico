@@ -92,27 +92,27 @@ struct R_State
   ID3D11Buffer            *instance_buffer;
 };
 
-void r_init();
-void r_destroy();
-void r_create_device_resources();
-void r_create_size_dependent_resources();
-void r_set_window(void *handle, u32 width, u32 height);
-void r_window_size_changed(u32 width, u32 height);
-void r_handle_device_lost();
+internal void r_init();
+internal void r_destroy();
+internal void r_create_device_resources();
+internal void r_create_size_dependent_resources();
+internal void r_set_window(void *handle, u32 width, u32 height);
+internal void r_window_size_changed(u32 width, u32 height);
+internal void r_handle_device_lost();
 
-void r_set_transform(f32 x, f32 y, f32 scale_x, f32 scale_y);
-void r_submit_batch(const InstanceData *data, u32 data_len, R_Handle texture);
-void r_draw_texture(R_Handle texture, f32 x, f32 y);
-void r_draw_texture_centered(R_Handle texture);
-void r_clear(const float *color);
-void r_present();
+internal void r_set_transform(f32 x, f32 y, f32 scale_x, f32 scale_y);
+internal void r_submit_batch(const InstanceData *data, u32 data_len, R_Handle texture);
+internal void r_draw_texture(R_Handle texture, f32 x, f32 y);
+internal void r_draw_texture_centered(R_Handle texture);
+internal void r_clear(const float *color);
+internal void r_present();
 
-R_Handle r_tex2d_alloc(u32 w, u32 h, void *data);
-void r_tex2d_release(R_Handle handle);
-void r_update_subregion(R_Handle, u32 x, u32 y, u32 w, u32 h, void *data);
+internal R_Handle r_tex2d_alloc(u32 w, u32 h, void *data);
+internal void r_tex2d_release(R_Handle handle);
+internal void r_update_subregion(R_Handle, u32 x, u32 y, u32 w, u32 h, void *data);
 
 // nb: converts 4 floats to 4 shorts, for use as UV rects
-void r_pack_uv_rect_simd(const f32 *uv_in, u16 *uv_out);
+internal void r_pack_uv_rect_simd(const f32 *uv_in, u16 *uv_out);
 
 ////////////////////////////////
 //~ nb: Helper functions
