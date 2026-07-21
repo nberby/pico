@@ -20,6 +20,7 @@ typedef int64_t     i64;
 typedef uint64_t    u64;
 typedef float       f32;
 typedef double      f64;
+typedef i32         b32;
 
 #define internal    static
 #define global      static
@@ -103,6 +104,12 @@ void *arena_push(Arena *arena, u64 size)
   arena->pos = pos_pst;
   return result;
 }
+void *arena_push_zero(Arena *arena, u64 size)
+{
+  void *result = arena_push(arena, size);
+  ZeroMemory(result, size);
+  return result;
+}
 void arena_pop_to(Arena *arena, u64 pos)
 {
   u64 big_pos = ClampBot(AlignPow2(sizeof(Arena), 16), pos);
@@ -140,7 +147,7 @@ void temp_end(Temp temp)
 #include "stringutil.c"
 #include "render.c"
 #include "font.c"
-#include "loader.c"
+#include "resource.c"
 
 ////////////////////////////////
 //~ nb: Message callback
@@ -232,7 +239,6 @@ LRESULT CALLBACK WndProc(HWND hwnd,
 
 ////////////////////////////////
 //~ nb: Entry point
-
 int WINAPI wWinMain(HINSTANCE hInstance, 
                     HINSTANCE hPrevInstance, 
                     PWSTR pCmdLine, 
@@ -275,7 +281,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
     //- nb: subsystem inits
     r_init();
     f_init();
-    l_init();
+    res_init();
     ////////////////////////////////
     r_set_window(hwnd, 976, 680);
     // NOTE(nb): ShowWindow() issues a WM_SIZE event, which will create size dependant resources for us 
@@ -283,9 +289,10 @@ int WINAPI wWinMain(HINSTANCE hInstance,
   }
   ////////////////////////////////
   
-  R_Handle texture = l_load_image_from_file(str16_lit(L"image.png"));
-  R_Handle test_texture = r_bake_string(String("Watch Pins"));
-  // nb: Magenta texture
+  R_Handle texture = res_load_image_from_file(L"image.png");
+  R_Handle baked_texture = r_bake_string(String("Watch Pins"));
+  
+  //- nb: Magenta texture
   unsigned char data[] = {
     0x00, 0x00, 0x00, 0xff,
     0xff, 0x00, 0xff, 0xff,
@@ -300,7 +307,20 @@ int WINAPI wWinMain(HINSTANCE hInstance,
     R_UV_FULL,
     {0xffffffff},
   };
+  
+  String8List list = res_get_files_in_directory();
+  String8Node *node = list.first;
+#if 0
+  while(node)
+  {
+    OutputDebugString(node->string.str);
+    OutputDebugString("\n");
+    node = node->next;
+  }
+#endif
+  
   ////////////////////////////////
+  //- nb: message loop
   MSG msg = {0};
   while(msg.message != WM_QUIT)
   {
@@ -315,7 +335,15 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       r_clear(colors);
       ////////////////////////////////
       r_draw_texture_centered(texture);
-      r_draw_texture(test_texture, 0, 200);
+      r_draw_texture(baked_texture, 0, 200);
+      int ih = 120;
+      while(node)
+      {
+        f_draw_string(node->string, 0, ih, 0xffffffff);
+        ih+=20;
+        node = node->next;
+      }
+      node = list.first;
       //r_submit_batch(&idata, 1, magenta_texture);
       //r_draw_box(10, r_state->height - 70, 200, 60, 0x80ffff80);
       //f_draw_string(String("Test drawing"), 12, r_state->height - 70, 0xffffffff);
@@ -343,8 +371,9 @@ int WINAPI wWinMain(HINSTANCE hInstance,
     }
   }
   r_tex2d_release(texture);
+  r_tex2d_release(baked_texture);
   r_tex2d_release(magenta_texture);
-  l_destroy();
+  res_destroy();
   f_destroy();
   r_destroy();
   return 0;

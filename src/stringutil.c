@@ -1,5 +1,25 @@
 #include "stringutil.h"
 
+internal String8Node *
+str8_list_push(Arena *arena, String8List *list, String8 string)
+{
+  String8Node *node = arena_push_zero(arena, sizeof(String8Node));
+  node->string = string;
+  if(list->first == NULL)
+  {
+    list->first = node;
+    list->last = node;
+  }
+  else
+  {
+    list->last->next = node;
+    list->last = node;
+  }
+  list->count++;
+  list->total_size += string.size;
+  return node;
+}
+
 internal UnicodeDecode
 utf8_decode(u8 *ptr, u64 max_bytes)
 {
@@ -39,4 +59,110 @@ utf8_decode(u8 *ptr, u64 max_bytes)
   }
   decode.increment = increment;
   return decode;
+}
+
+internal String8
+str8_from_16(Arena *arena, String16 str16)
+{
+  String8 result = {0};
+  if(str16.size == 0 || !str16.str) 
+  {
+    return result;
+  }
+  
+  u32 needed_bytes = WideCharToMultiByte(CP_UTF8, 0, str16.str, (u32)str16.size, NULL, 0, NULL, NULL);
+  if(needed_bytes <= 0) 
+  {
+    return result;
+  }
+  
+  result.str = arena_push(arena, needed_bytes + 1);
+  result.size = (u64)needed_bytes;
+  
+  WideCharToMultiByte(CP_UTF8, 0, str16.str, (u32)str16.size, result.str, needed_bytes, NULL, NULL);
+  result.str[needed_bytes] = '\0';
+  
+  return result;
+}
+
+internal String32
+str32_from_8(Arena *arena, String8 str8)
+{
+  u32 *buffer = arena_push(arena, str8.size * sizeof(u32));
+  u64 count = 0;
+  
+  u8 *ptr = (u8*)str8.str;
+  u8 *opl = (u8*)str8.str + str8.size;
+  while(ptr < opl)
+  {
+    UnicodeDecode decode = utf8_decode(ptr, (u64)(opl - ptr));
+    buffer[count] = decode.codepoint;
+    count += 1;
+    ptr += decode.increment;
+  }
+  
+  String32 result = {buffer, (u32)count};
+  return result;
+}
+
+internal String16
+str16_from_8(Arena *arena, String8 str8)
+{
+  String16 result = {0};
+  if (str8.size == 0 || !str8.str) 
+  {
+    return result;
+  }
+  
+  u32 needed_chars = MultiByteToWideChar(CP_UTF8, 0, str8.str, (u32)str8.size, NULL, 0);
+  if (needed_chars <= 0) 
+  {
+    return result;
+  }
+  
+  result.str = arena_push(arena, (needed_chars + 1) * sizeof(u16));
+  result.size = needed_chars;
+  
+  MultiByteToWideChar(CP_UTF8, 0, str8.str, (u32)str8.size, result.str, needed_chars);
+  result.str[needed_chars] = L'\0';
+  
+  return result;
+}
+
+internal b32 
+char_is_upper(u8 c)
+{
+  return ('A' <= c && c <= 'Z');
+}
+
+internal b32 
+char_is_lower(u8 c)
+{
+  return ('a' <= c && c <= 'a');
+}
+
+internal b32
+char_is_space(u8 c)
+{
+  return (c == ' ' || c == '\n' || c == '\t' || c == '\r' || c == '\f' || c == '\v');
+}
+
+internal u8
+char_to_upper(u8 c)
+{
+  if(char_is_lower(c))
+  {
+    c += ('A' - 'a');
+  }
+  return c;
+}
+
+internal u8
+char_to_lower(u8 c)
+{
+  if(char_is_upper(c))
+  {
+    c += ('a' - 'A');
+  }
+  return c;
 }

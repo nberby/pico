@@ -324,7 +324,6 @@ global F_State *f_state = 0;
 global F_GlyphNode f_glyph_node_nil = {&f_glyph_node_nil};
 
 internal F_Atlas *f_atlas_alloc();
-internal String32 str32_from_8(Arena *arena, String8 str8);
 internal void f_bake_glyph(F_GlyphNode *node);
 internal void f_bake_glyphs(String8 str);
 // TODO(nb): use this for labels?

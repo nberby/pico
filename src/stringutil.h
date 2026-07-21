@@ -4,7 +4,7 @@
 #define STRINGUTIL_H
 
 ////////////////////////////////
-//- nb: String8
+//~ nb: String8
 typedef struct String8 String8;
 struct String8
 {
@@ -14,28 +14,42 @@ struct String8
 #define str8_lit(str) (String8){str, sizeof(str) - 1}
 #define String(str) str8_lit(str)
 
+typedef struct String8Node String8Node;
+struct String8Node
+{
+  String8Node *next;
+  String8 string;
+};
+
+typedef struct String8List String8List;
+struct String8List
+{
+  String8Node *first;
+  String8Node *last;
+  u64 count;
+  u64 total_size;
+};
+
 ////////////////////////////////
-//- nb: String16
+//~ nb: String16
 typedef struct String16 String16;
 struct String16
 {
   u16 *str;
   u64 size;
 };
-#define str16_lit(str) (String16){str, sizeof(str) - 1}
 
 ////////////////////////////////
-//- nb: String32
+//~ nb: String32
 typedef struct String32 String32;
 struct String32
 {
   u32 *str;
   u64 size;
 };
-#define str32_lit(str) (String32){str, sizeof(str) - 1}
 
 ////////////////////////////////
-//- nb: Decoding types
+//~ nb: Decoding types
 typedef struct UnicodeDecode UnicodeDecode;
 struct UnicodeDecode
 {
@@ -43,9 +57,26 @@ struct UnicodeDecode
   u32 codepoint;
 };
 
+////////////////////////////////
+//~ nb: List functions
+internal String8Node *str8_list_push(Arena *arena, String8List *list, String8 string);
 
-internal String32 str32_from_8(Arena *arena, String8 str8);
+////////////////////////////////
+//~ nb: UTF8 decoding functions
 internal UnicodeDecode utf8_decode(u8 *ptr, u64 max_bytes);
 
+////////////////////////////////
+//~ nb: String conversion functions
+internal String32 str32_from_8(Arena *arena, String8 str8);
+internal String16 str16_from_8(Arena *arena, String8 str8);
+internal String8 str8_from_16(Arena *arena, String16 str16);
+
+////////////////////////////////
+//~ nb: Character functions
+internal b32 char_is_upper(u8 c); 
+internal b32 char_is_lower(u8 c); 
+internal b32 char_is_space(u8 c);
+internal u8 char_to_upper(u8 c);
+internal u8 char_to_lower(u8 c);
 
 #endif //STRINGUTIL_H

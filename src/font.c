@@ -267,26 +267,6 @@ f_atlas_alloc()
   return atlas;
 }
 
-internal String32
-str32_from_8(Arena *arena, String8 str8)
-{
-  u32 *buffer = arena_push(arena, str8.size * sizeof(u32));
-  u64 count = 0;
-  
-  u8 *ptr = (u8*)str8.str;
-  u8 *opl = (u8*)str8.str + str8.size;
-  while(ptr < opl)
-  {
-    UnicodeDecode decode = utf8_decode(ptr, (u64)(opl - ptr));
-    buffer[count] = decode.codepoint;
-    count += 1;
-    ptr += decode.increment;
-  }
-  
-  String32 result = {buffer, (u32)count};
-  return result;
-}
-
 internal F_GlyphNode *
 f_get_glyph(u32 codepoint)
 {
