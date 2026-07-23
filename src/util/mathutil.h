@@ -1,7 +1,7 @@
 /* date = July 17th 2026 11:02 pm */
 
-#ifndef LINMATH_H
-#define LINMATH_H
+#ifndef MATHUTIL_H
+#define MATHUTIL_H
 
 #include <math.h>
 
@@ -385,4 +385,4 @@ inline Mat4 __vectorcall mat4_orthographics_off_center_lh(f32 left,
 }
 
 
-#endif //LINMATH_H
+#endif //MATHUTIL_H

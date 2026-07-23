@@ -1,10 +1,10 @@
 #include "render.h"
-#include <d3dcompiler.h>
+//#include <d3dcompiler.h>
 #include <strsafe.h>
 
 #pragma comment(lib, "d3d11")
 #pragma comment(lib, "dxguid")
-#pragma comment(lib, "d3dcompiler")
+//#pragma comment(lib, "d3dcompiler")
 
 #define SAFE_RELEASE(COM) \
 do{\
@@ -44,56 +44,7 @@ D3D11_INPUT_ELEMENT_DESC r_d3d11_ilay_elements[] =
 
 ////////////////////////////////
 //~ nb: Shader
-const char hlsl[] =
-"                                                           \n"
-"struct VS_INPUT                                            \n"
-"{                                                          \n"
-"     // Per-vertex data                                    \n"
-"     float3 pos   : POS;                                   \n" 
-"     float3 uv    : TEX;                                   \n"
-"                                                           \n"
-"     // Per-instance  data                                 \n"
-"     float2 ipos     : IPOS;                               \n"
-"     float2 isize    : ISIZE;                              \n"
-"     float4 iuv_rect : IUV_RECT;                           \n"
-"     float4 icolor   : ICOL;                               \n"
-"};                                                         \n"
-"                                                           \n"
-"struct PS_INPUT                                            \n"
-"{                                                          \n"
-"    float4 pos   : SV_POSITION;                            \n" 
-"    float2 uv    : TEXCOORD;                               \n"
-"    float4 color : COLOR;                                  \n"
-"};                                                         \n"
-"                                                           \n"
-"cbuffer PerFrame : register(b0)                            \n" 
-"{                                                          \n"
-"    float4x4 projection;                                   \n"
-"}                                                          \n"
-"                                                           \n"
-"sampler sampler0 : register(s0);                           \n" 
-"Texture2D<float4> texture0 : register(t0);                 \n" 
-"                                                           \n"
-"PS_INPUT vs(VS_INPUT input)                                \n"
-"{                                                          \n"
-"    PS_INPUT output;                                       \n"
-"    float2 local_pos = input.pos.xy * input.isize;         \n"
-"    float2 world_pos = local_pos + input.ipos;             \n"
-"    output.pos = mul(projection, float4(world_pos, input.pos.z, 1.0f)); \n"
-"                                                           \n"
-"    // iuv_rect.xy = offset (x ,y)                         \n"
-"    // iuv_rect.zw = scale (w ,h)                          \n"
-"    output.uv = (input.uv.xy * input.iuv_rect.zw) + input.iuv_rect.xy;      \n"
-"                                                           \n"
-"    output.color = input.icolor;                           \n"
-"    return output;                                         \n"
-"}                                                          \n"
-"                                                           \n"
-"float4 ps(PS_INPUT input) : SV_TARGET                      \n"
-"{                                                          \n"
-"    float4 tex = texture0.Sample(sampler0, input.uv);      \n"
-"    return input.color * tex;                              \n"
-"}                                                          \n";
+#include "shader/shader_inc.h"
 
 internal void 
 r_init()
@@ -290,38 +241,13 @@ r_create_device_resources()
   // nb: build vertex shaders and input layouts
   {
     // nb: vertex shader
-    ID3DBlob *vshad_source_blob = 0;
-    ID3DBlob *vshad_source_errors = 0;
     ID3D11VertexShader *vshad = 0;
     {
-      hr = D3DCompile(hlsl, 
-                      sizeof(hlsl),
-                      0,
-                      0,
-                      0,
-                      "vs",
-                      "vs_5_0",
-                      0,
-                      0,
-                      &vshad_source_blob,
-                      &vshad_source_errors);
-      if(FAILED(hr))
-      {
-        // error printing
-        const char* error_msg = (const char*)vshad_source_errors->lpVtbl->GetBufferPointer(vshad_source_errors);
-        char buffer[256];
-        StringCchPrintfA(buffer, sizeof(buffer), "Vertex shader compilation failed: %s\n", error_msg);
-        MessageBoxA(0,buffer, "Vertex shader compilation failure", MB_OK);
-        __debugbreak();
-      }
-      else
-      {
-        r_state->device->lpVtbl->CreateVertexShader(r_state->device, 
-                                                    vshad_source_blob->lpVtbl->GetBufferPointer(vshad_source_blob),
-                                                    vshad_source_blob->lpVtbl->GetBufferSize(vshad_source_blob),
-                                                    0,
-                                                    &vshad);
-      }
+      r_state->device->lpVtbl->CreateVertexShader(r_state->device, 
+                                                  vsshader_main,
+                                                  sizeof(vsshader_main),
+                                                  0,
+                                                  &vshad);
     }
     
     // nb: input layout
@@ -329,10 +255,9 @@ r_create_device_resources()
     r_state->device->lpVtbl->CreateInputLayout(r_state->device, 
                                                r_d3d11_ilay_elements,
                                                ARRAYSIZE(r_d3d11_ilay_elements),
-                                               vshad_source_blob->lpVtbl->GetBufferPointer(vshad_source_blob),
-                                               vshad_source_blob->lpVtbl->GetBufferSize(vshad_source_blob),
+                                               vsshader_main,
+                                               sizeof(vsshader_main),
                                                &ilay);
-    vshad_source_blob->lpVtbl->Release(vshad_source_blob);
     
     r_state->vertex_shaders[0] = vshad;
     r_state->input_layouts[0] = ilay;
@@ -340,40 +265,15 @@ r_create_device_resources()
   
   // nb: build pixel shaders
   {
-    ID3DBlob *pshad_source_blob = 0;
-    ID3DBlob *pshad_source_errors = 0;
     ID3D11PixelShader *pshad = 0;
     {
-      hr = D3DCompile(hlsl, 
-                      sizeof(hlsl),
-                      0,
-                      0,
-                      0,
-                      "ps",
-                      "ps_5_0",
-                      0,
-                      0,
-                      &pshad_source_blob,
-                      &pshad_source_errors);
-      if(FAILED(hr))
-      {
-        // error printing
-        const char* error_msg = (const char*)pshad_source_errors->lpVtbl->GetBufferPointer(pshad_source_errors);
-        char buffer[256];
-        StringCchPrintfA(buffer, sizeof(buffer), "Vertex shader compilation failed: %s\n", error_msg);
-        MessageBoxA(0, buffer, "Pixel shader compilation failure", MB_OK);
-        __debugbreak();
-      }
-      else
-      {
-        r_state->device->lpVtbl->CreatePixelShader(r_state->device, 
-                                                   pshad_source_blob->lpVtbl->GetBufferPointer(pshad_source_blob),
-                                                   pshad_source_blob->lpVtbl->GetBufferSize(pshad_source_blob),
-                                                   0,
-                                                   &pshad);
-      }
       
-      pshad_source_blob->lpVtbl->Release(pshad_source_blob);
+      r_state->device->lpVtbl->CreatePixelShader(r_state->device, 
+                                                 psshader_main,
+                                                 sizeof(psshader_main),
+                                                 0,
+                                                 &pshad);
+      
       r_state->pixel_shaders[0] = pshad;
     }
   }
