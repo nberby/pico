@@ -26,9 +26,9 @@ res_destroy()
 }
 
 internal String8List
-res_get_files_in_directory()
+res_get_files_in_directory(Arena *arena)
 {
-  String8List list = {0};
+  String8List result = {0};
   WIN32_FIND_DATAW find_data;
   HANDLE find_handle = FindFirstFileW(L"*", &find_data);
   do
@@ -39,13 +39,42 @@ res_get_files_in_directory()
       continue;
     }
     u32 len = wcslen(find_data.cFileName);
-    String16 string16 = (String16){find_data.cFileName, len};
-    String8 string8 = str8_from_16(res_state->arena, string16);
-    str8_list_push(res_state->arena, &list, string8);
+    String8 string8 = str8_from_16_cstr(arena, find_data.cFileName, len);
+    str8_list_push(res_state->arena, &result, string8);
   }while (FindNextFileW(find_handle, &find_data) != 0);
   
   FindClose(find_handle);
-  return list;
+  res_filter_images(result);
+  return result;
+}
+
+internal String8List
+res_filter_images(String8List list)
+{
+  String8List result = {0};
+  
+  // nb: accepted files
+  String8 extentions[] =
+  {
+    String(".png"),
+    String(".jpeg"),
+    String(".jpg"),
+    String(".bmp"),
+    String(".tiff"),
+    String(".ico"),
+    String(".gif"),
+  };
+  
+  String8Node *node = list.first;
+  while(node)
+  {
+    OutputDebugString(node->string.str);
+    OutputDebugString("\n");
+    node = node->next;
+  }
+  
+  
+  return result;
 }
 
 internal R_Handle

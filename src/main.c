@@ -43,11 +43,10 @@ typedef i32         b32;
 global int test_mode = 0;
 
 ////////////////////////////////
-
-//- nb: includes
-#include "mathutil.h"
-#include "arenautil.c"
-#include "stringutil.c"
+//~ nb: Includes
+#include "util/mathutil.h"
+#include "util/arenautil.c"
+#include "util/stringutil.c"
 
 #include "render.c"
 #include "font.c"
@@ -212,17 +211,71 @@ int WINAPI wWinMain(HINSTANCE hInstance,
     {0xffffffff},
   };
   
-  String8List list = res_get_files_in_directory();
-  String8Node *node = list.first;
 #if 0
-  while(node)
-  {
-    OutputDebugString(node->string.str);
-    OutputDebugString("\n");
-    node = node->next;
-  }
+  // -----------------------------------------------------------------------------
+  // STARTS_WITH TESTS
+  // -----------------------------------------------------------------------------
+  
+  // Basic usage
+  b32 sw_01 = str8_starts_with(str8_lit("hello"), str8_lit("hel"), 0);      // Expected: 1
+  b32 sw_02 = str8_starts_with(str8_lit("hello"), str8_lit("world"), 0);    // Expected: 0
+  
+  // The bug case from earlier (prefix longer than input)
+  b32 sw_03 = str8_starts_with(str8_lit("hel"),   str8_lit("hello"), 0);    // Expected: 0
+  
+  // Exact match
+  b32 sw_04 = str8_starts_with(str8_lit("hello"), str8_lit("hello"), 0);    // Expected: 1
+  
+  // Case sensitivity
+  b32 sw_05 = str8_starts_with(str8_lit("Hello"), str8_lit("hel"), 0);      // Expected: 0
+  b32 sw_06 = str8_starts_with(str8_lit("Hello"), str8_lit("hel"), 1);      // Expected: 1
+  
+  // Empty string edge cases
+  b32 sw_07 = str8_starts_with(str8_lit("hello"), str8_lit(""), 0);         // Expected: 1
+  b32 sw_08 = str8_starts_with(str8_lit(""),      str8_lit("hello"), 0);    // Expected: 0
+  b32 sw_09 = str8_starts_with(str8_lit(""),      str8_lit(""), 0);         // Expected: 1
+  
+  // NULL pointer safety with zero size
+  String8 null_str = {0};
+  b32 sw_10 = str8_starts_with(null_str,          str8_lit(""), 0);         // Expected: 1
+  b32 sw_11 = str8_starts_with(str8_lit("hello"), null_str, 0);             // Expected: 1
+  b32 sw_12 = str8_starts_with(null_str,          str8_lit("a"), 0);        // Expected: 0
+  
+  
+  // -----------------------------------------------------------------------------
+  // ENDS_WITH TESTS
+  // -----------------------------------------------------------------------------
+  
+  // Basic usage
+  b32 ew_01 = str8_ends_with(str8_lit("test"),  str8_lit("st"), 0);         // Expected: 1
+  b32 ew_02 = str8_ends_with(str8_lit("test"),  str8_lit("hello"), 0);      // Expected: 0
+  
+  // Suffix longer than input
+  b32 ew_03 = str8_ends_with(str8_lit("st"),    str8_lit("test"), 0);       // Expected: 0
+  
+  // Exact match
+  b32 ew_04 = str8_ends_with(str8_lit("test"),  str8_lit("test"), 0);       // Expected: 1
+  
+  // Case sensitivity
+  b32 ew_05 = str8_ends_with(str8_lit("Test"),  str8_lit("ST"), 0);         // Expected: 0
+  b32 ew_06 = str8_ends_with(str8_lit("Test"),  str8_lit("ST"), 1);         // Expected: 1
+  
+  // Single character match
+  b32 ew_07 = str8_ends_with(str8_lit("hello"), str8_lit("o"), 0);          // Expected: 1
+  b32 ew_08 = str8_ends_with(str8_lit("hello"), str8_lit("x"), 0);          // Expected: 0
+  
+  // Empty string edge cases
+  b32 ew_09 = str8_ends_with(str8_lit("test"),  str8_lit(""), 0);          // Expected: 1
+  b32 ew_10 = str8_ends_with(str8_lit(""),      str8_lit("test"), 0);       // Expected: 0
+  b32 ew_11 = str8_ends_with(str8_lit(""),      str8_lit(""), 0);          // Expected: 1
+  
+  // NULL pointer safety
+  b32 ew_12 = str8_ends_with(null_str,          null_str, 0);              // Expected: 1
+  b32 ew_13 = str8_ends_with(null_str,          str8_lit("a"), 0);         // Expected: 0
 #endif
   
+  String8List list = res_get_files_in_directory(res_state->arena);
+  String8Node *node = list.first;
   ////////////////////////////////
   //- nb: message loop
   MSG msg = {0};

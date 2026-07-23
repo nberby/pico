@@ -31,21 +31,21 @@ utf8_decode(u8 *ptr, u64 max_bytes)
     decode.codepoint = c;
     increment = 1;
   }
-
+  
   // nb check max_bytes before accessing ptr[1]
   else if ((c & 0xE0) == 0xC0 && max_bytes >= 2)
   {
     decode.codepoint = ((c & 0x1F) << 6) | (ptr[1] & 0x3F);
     increment = 2;
   }
-
+  
   // ...ptr[2]
   else if ((c & 0xF0) == 0xE0 && max_bytes >= 3)
   {
     decode.codepoint = ((c & 0x0F) << 12) | ((ptr[1] & 0x3F) << 6) | ((ptr[2] & 0x3F));
     increment = 3;
   }
-
+  
   // ...ptr[3]
   else if ((c & 0xF8) == 0xF0 && max_bytes >= 4)
   {
@@ -61,36 +61,12 @@ utf8_decode(u8 *ptr, u64 max_bytes)
   return decode;
 }
 
-internal String8
-str8_from_16(Arena *arena, String16 str16)
-{
-  String8 result = {0};
-  if(str16.size == 0 || !str16.str)
-  {
-    return result;
-  }
-
-  u32 needed_bytes = WideCharToMultiByte(CP_UTF8, 0, str16.str, (u32)str16.size, NULL, 0, NULL, NULL);
-  if(needed_bytes <= 0)
-  {
-    return result;
-  }
-
-  result.str = arena_push(arena, needed_bytes + 1);
-  result.size = (u64)needed_bytes;
-
-  WideCharToMultiByte(CP_UTF8, 0, str16.str, (u32)str16.size, result.str, needed_bytes, NULL, NULL);
-  result.str[needed_bytes] = '\0';
-
-  return result;
-}
-
 internal String32
 str32_from_8(Arena *arena, String8 str8)
 {
   u32 *buffer = arena_push(arena, str8.size * sizeof(u32));
   u64 count = 0;
-
+  
   u8 *ptr = (u8*)str8.str;
   u8 *opl = (u8*)str8.str + str8.size;
   while(ptr < opl)
@@ -100,7 +76,7 @@ str32_from_8(Arena *arena, String8 str8)
     count += 1;
     ptr += decode.increment;
   }
-
+  
   String32 result = {buffer, (u32)count};
   return result;
 }
@@ -113,20 +89,89 @@ str16_from_8(Arena *arena, String8 str8)
   {
     return result;
   }
-
+  
   u32 needed_chars = MultiByteToWideChar(CP_UTF8, 0, str8.str, (u32)str8.size, NULL, 0);
   if (needed_chars <= 0)
   {
     return result;
   }
-
+  
   result.str = arena_push(arena, (needed_chars + 1) * sizeof(u16));
   result.size = needed_chars;
-
+  
   MultiByteToWideChar(CP_UTF8, 0, str8.str, (u32)str8.size, result.str, needed_chars);
   result.str[needed_chars] = L'\0';
-
+  
   return result;
+}
+
+internal String8
+str8_from_16(Arena *arena, String16 str16)
+{
+  String8 result = {0};
+  if(str16.size == 0 || !str16.str)
+  {
+    return result;
+  }
+  
+  u32 needed_bytes = WideCharToMultiByte(CP_UTF8, 0, str16.str, (u32)str16.size, NULL, 0, NULL, NULL);
+  if(needed_bytes <= 0)
+  {
+    return result;
+  }
+  
+  result.str = arena_push(arena, needed_bytes + 1);
+  result.size = (u64)needed_bytes;
+  
+  WideCharToMultiByte(CP_UTF8, 0, str16.str, str16.size, result.str, needed_bytes, NULL, NULL);
+  result.str[needed_bytes] = '\0';
+  
+  return result;
+}
+
+internal String8
+str8_from_16_cstr(Arena *arena, u16 *str16, u32 size)
+{
+  return str8_from_16(arena, (String16){str16, size});
+}
+
+internal b32
+str8_match(String8 a, String8 b)
+{
+  b32 result = 0;
+  if(a.size == b.size)
+  {
+    result = (memcmp(a.str, b.str, b.size)) == 0;
+  }
+  return result;
+}
+
+internal b32 
+str8_starts_with(String8 str, String8 prefix, b32 case_insensitive)
+{
+  str.size = ClampTop(prefix.size, str.size);
+  return str8_match(str, prefix);
+}
+
+internal b32 
+str8_ends_with(String8 str, String8 suffix, b32 case_insensitive)
+{
+  u64 offset = str.size;
+  str.size = ClampTop(suffix.size, str.size);
+  str.str = (str.str + offset) - suffix.size;
+  return str8_match(str, suffix);
+}
+
+internal b32 
+str8_contains(String8 str1, String8 str2, b32 case_insensitive)
+{
+  // TODO(nb): 
+}
+
+internal String8
+str8_to_lower(Arena *arena, String8 str)
+{
+  // TODO(nb): 
 }
 
 internal b32

@@ -46,6 +46,8 @@ D3D11_INPUT_ELEMENT_DESC r_d3d11_ilay_elements[] =
 //~ nb: Shader
 #include "shader/shader_inc.h"
 
+////////////////////////////////
+//~ nb: Renderer functions
 internal void 
 r_init()
 {
