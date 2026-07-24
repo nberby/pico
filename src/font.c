@@ -239,7 +239,7 @@ f_atlas_alloc()
   F_Atlas *atlas = arena_push(f_state->arena, sizeof(F_Atlas));
   {
     atlas->next = NULL;
-    atlas->texture = r_tex2d_alloc(F_ATLAS_SIZE, F_ATLAS_SIZE, 0);
+    atlas->texture = r_tex2d_alloc(f_state->arena, F_ATLAS_SIZE, F_ATLAS_SIZE, 0);
     atlas->cpu_buffer = arena_push(f_state->arena, F_ATLAS_SIZE * F_ATLAS_SIZE * 4);
     atlas->shelf_x = 0;
     atlas->shelf_y = 0;
@@ -504,7 +504,7 @@ f_bake_glyphs(String8 string)
 }
 
 internal R_Handle
-r_bake_string(String8 string)
+f_bake_string(String8 string)
 {
   R_Handle result = {0};
   if(string.size == 0) 
@@ -603,7 +603,7 @@ r_bake_string(String8 string)
     }
   }
   
-  result = r_tex2d_alloc(padded_w, padded_h, upload_buffer);
+  result = r_tex2d_alloc(f_state->arena, padded_w, padded_h, upload_buffer);
   temp_end(temp);
   return result;
 }

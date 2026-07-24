@@ -107,7 +107,7 @@ internal void r_draw_texture_centered(R_Handle texture);
 internal void r_clear(const float *color);
 internal void r_present();
 
-internal R_Handle r_tex2d_alloc(u32 w, u32 h, u8 *data);
+internal R_Handle r_tex2d_alloc(Arena *arena, u32 w, u32 h, u8 *data);
 internal void r_tex2d_release(R_Handle handle);
 internal void r_tex2d_update_subregion(R_Handle, u32 x, u32 y, u32 w, u32 h, void *data);
 

@@ -668,7 +668,7 @@ r_handle_from_tex2d(R_Tex2D *texture)
 }
 
 internal R_Handle
-r_tex2d_alloc(u32 w, u32 h, u8 *data)
+r_tex2d_alloc(Arena *arena, u32 w, u32 h, u8 *data)
 {
   // TODO(nb): will crash if sizeof(data) is not w*4
   R_Tex2D *texture;
@@ -677,7 +677,7 @@ r_tex2d_alloc(u32 w, u32 h, u8 *data)
   texture = r_state->first_free_tex2d;
   if(!texture)
   {
-    texture = arena_push(r_state->arena, sizeof(R_Tex2D));
+    texture = arena_push(arena, sizeof(R_Tex2D));
   }
   else
   {

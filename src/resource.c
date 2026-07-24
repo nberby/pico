@@ -26,7 +26,7 @@ res_destroy()
 }
 
 internal String8List
-res_get_files_in_directory(Arena *arena)
+res_get_images_in_directory(Arena *arena)
 {
   String8List result = {0};
   
@@ -55,7 +55,7 @@ res_get_files_in_directory(Arena *arena)
     String8 string8 = str8_from_16_cstr(arena, find_data.cFileName, len);
     
     //- nb: filter images
-    for(u32 i = 0; i < sizeof(extensions) / sizeof(extensions[0]); i+=1)
+    for(u32 i = 0; i < ArraySize(extensions); i+=1)
     {
       if(str8_ends_with(string8, extensions[i], 1))
       {
@@ -71,7 +71,7 @@ res_get_files_in_directory(Arena *arena)
 }
 
 internal R_Handle
-res_load_image_from_file(u16 *filename)
+res_load_image_from_file(Arena *arena, u16 *filename)
 {
   // TODO(nb): error checking
   HRESULT hr = S_OK;
@@ -111,22 +111,17 @@ res_load_image_from_file(u16 *filename)
   UINT stride = width * 4; // 4 bytes per pixel (RGBA)
   UINT buffer_size = stride * height;
   
-  Temp temp = temp_begin(res_state->arena);
-  u64 arena_pos = r_state->arena->pos;
-  void *pixels = arena_push(res_state->arena, buffer_size);
+  void *pixels = arena_push(arena, buffer_size);
   hr = converter->lpVtbl->CopyPixels(converter, 
                                      NULL,
                                      stride, 
                                      buffer_size, 
                                      (BYTE*)pixels);
   
-  R_Handle handle = r_tex2d_alloc(width, height, pixels);
+  R_Handle handle = r_tex2d_alloc(arena, width, height, pixels);
   
   converter->lpVtbl->Release(converter);
   frame->lpVtbl->Release(frame);
   decoder->lpVtbl->Release(decoder);
-  
-  temp_end(temp);
-  
   return handle;
 }

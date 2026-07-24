@@ -33,6 +33,8 @@ typedef i32         b32;
 #define COMMIT_SIZE  Kilobytes(64)
 #define PAGE_SIZE    4096
 
+#define ArraySize(s) sizeof(s) / sizeof(s[0])
+
 #define AlignPow2(pos, align) (((pos) + (align) - 1) & ~((align) - 1))
 #define Min(A,B) (((A)<(B))?(A):(B))
 #define Max(A,B) (((A)>(B))?(A):(B))
@@ -193,8 +195,8 @@ int WINAPI wWinMain(HINSTANCE hInstance,
   }
   ////////////////////////////////
   
-  R_Handle texture = res_load_image_from_file(L"image.png");
-  R_Handle baked_texture = r_bake_string(String("Watch Pins"));
+  R_Handle texture = res_load_image_from_file(res_state->arena, L"image.png");
+  R_Handle baked_texture = f_bake_string(String("Watch Pins"));
   
   //- nb: Magenta texture
   unsigned char data[] = {
@@ -203,7 +205,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
     0xff, 0x00, 0xff, 0xff,
     0x00, 0x00, 0x00, 0xff
   };
-  R_Handle magenta_texture = r_tex2d_alloc(2, 2, data);
+  R_Handle magenta_texture = r_tex2d_alloc(r_state->arena, 2, 2, data);
   InstanceData idata = 
   {
     {0, 0},
@@ -275,7 +277,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
   b32 ew_13 = str8_ends_with(null_str,          str8_lit("a"), 0);         // Expected: 0
 #endif
   
-  String8List list = res_get_files_in_directory(res_state->arena);
+  String8List list = res_get_images_in_directory(res_state->arena);
   String8Node *node = list.first;
   ////////////////////////////////
   //- nb: message loop

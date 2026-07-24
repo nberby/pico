@@ -14,8 +14,8 @@ struct RES_State
 
 internal void res_init();
 internal void res_destroy();
-internal String8List res_get_files_in_directory(Arena *arena);
-internal R_Handle res_load_image_from_file(u16 *filename);
+internal String8List res_get_images_in_directory(Arena *arena);
+internal R_Handle res_load_image_from_file(Arena *arena, u16 *filename);
 
 global RES_State *res_state = 0;
 
