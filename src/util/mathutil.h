@@ -26,6 +26,7 @@ inline Vec2 vec2_sub(Vec2 a, Vec2 b) { return (Vec2){a.x - b.x, a.y - b.y}; }
 inline Vec2 vec2_mul(Vec2 a, Vec2 b) { return (Vec2){a.x * b.x, a.y * b.y}; }
 inline f32  vec2_dot(Vec2 a, Vec2 b) { return a.x * b.x + a.y * b.y; }
 inline f32  vec2_len(Vec2 v)         { return sqrt(v.x * v.x + v.x * v.x); }
+inline Vec2 vec2_zero()              { return (Vec2){0, 0}; }
 
 typedef struct Vec3 Vec3;
 struct Vec3
@@ -46,7 +47,7 @@ inline Vec3 vec3_cross(Vec3 a, Vec3 b)
   };
 }
 inline f32 vec3_len(Vec3 v) { return sqrt(v.x * v.x + v.y * v.y + v.z * v.z); }
-
+inline Vec3 vec3_zero()     { return (Vec3){0, 0, 0}; }
 ////////////////////////////////
 //~ nb: Integer vectors
 typedef struct iVec2 iVec2;

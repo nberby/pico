@@ -353,9 +353,6 @@ r_create_device_resources()
     }
     r_state->instance_buffer = buffer;
   }
-  
-  //- nb: create white texture
-  r_create_white_texture();
 }
 
 internal void
@@ -446,7 +443,7 @@ r_create_window_size_dependent_resources()
   ////////////////////////////////
   
   
-  // nb: render pipeline
+  //- nb: render pipeline
   r_state->context->lpVtbl->RSSetViewports(r_state->context, 1, &r_state->viewport);
   D3D11_RECT rect = {0, 0, (LONG)r_state->width, (LONG)r_state->height};
   r_state->context->lpVtbl->RSSetScissorRects(r_state->context, 1, &rect);
@@ -456,6 +453,15 @@ r_create_window_size_dependent_resources()
   
   r_state->context->lpVtbl->IASetIndexBuffer(r_state->context, r_state->index_buffer, DXGI_FORMAT_R32_UINT, 0);
   r_state->context->lpVtbl->IASetPrimitiveTopology(r_state->context, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+  
+  //- nb: set buffers
+  {
+    UINT strides[2] = { sizeof(Vertex), sizeof(InstanceData) };
+    UINT offsets[2] = { 0, 0 };
+    ID3D11Buffer *buffers[2] = { r_state->vertex_buffer, r_state->instance_buffer };
+    r_state->context->lpVtbl->IASetVertexBuffers(r_state->context, 0, 2, buffers, strides, offsets);
+  }
+  
   
   r_state->context->lpVtbl->IASetInputLayout(r_state->context, r_state->input_layouts[0]);
   r_state->context->lpVtbl->VSSetShader(r_state->context, r_state->vertex_shaders[0], NULL, 0);
@@ -547,12 +553,22 @@ r_set_transform(f32 x, f32 y, f32 scale_x, f32 scale_y)
     
     TransformBuffer transform = {r_state->final_transform};
     
+    // TODO(nb): UpdateSubresource?
+#if 1    
     D3D11_MAPPED_SUBRESOURCE mapped;
     {
       r_state->context->lpVtbl->Map(r_state->context, (ID3D11Resource*)r_state->constant_buffers[0], 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
       CopyMemory(mapped.pData, &transform, sizeof(TransformBuffer));
       r_state->context->lpVtbl->Unmap(r_state->context, (ID3D11Resource*)r_state->constant_buffers[0], 0);
     }
+#endif
+    
+#if 0    
+    r_state->context->lpVtbl->UpdateSubresource(r_state->context, 
+                                                (ID3D11Resource*)r_state->constant_buffers[0], 
+                                                0, NULL, &transform, 0, 0);
+#endif
+    
     r_state->context->lpVtbl->VSSetConstantBuffers(r_state->context, 0, 1, &r_state->constant_buffers[0]);
   }
   
@@ -570,14 +586,6 @@ r_submit_batch(const InstanceData *instance_data, u32 length, R_Handle texture)
     r_state->context->lpVtbl->Unmap(r_state->context, (ID3D11Resource*)r_state->instance_buffer, 0);
   }
   
-  //- nb: set buffers
-  {
-    UINT strides[2] = { sizeof(Vertex), sizeof(InstanceData) };
-    UINT offsets[2] = { 0, 0 };
-    ID3D11Buffer *buffers[2] = { r_state->vertex_buffer, r_state->instance_buffer };
-    r_state->context->lpVtbl->IASetVertexBuffers(r_state->context, 0, 2, buffers, strides, offsets);
-  }
-  
   //-nb: draw texture
   R_Tex2D *tex2d = r_tex2d_from_handle(texture);
   r_state->context->lpVtbl->PSSetShaderResources(r_state->context, 0, 1, &tex2d->view);
@@ -592,6 +600,8 @@ r_submit_batch(const InstanceData *instance_data, u32 length, R_Handle texture)
 internal void
 r_draw_box(f32 x, f32 y, f32 w, f32 h, u32 color)
 {
+  // TODO(nb): 
+  /*
   InstanceData instance_data =
   {
     {x, y},
@@ -599,8 +609,8 @@ r_draw_box(f32 x, f32 y, f32 w, f32 h, u32 color)
     R_UV_FULL,
     color
   };
-  R_Handle texture = r_handle_from_tex2d(&r_tex2d_white);
-  r_submit_batch(&instance_data, 1, texture);
+  r_submit_batch(&instance_data, 1, f_state->atlas->texture);
+  */
 }
 
 internal void
@@ -658,10 +668,12 @@ r_handle_from_tex2d(R_Tex2D *texture)
 }
 
 internal R_Handle
-r_tex2d_alloc(u32 w, u32 h, void *data)
+r_tex2d_alloc(u32 w, u32 h, u8 *data)
 {
+  // TODO(nb): will crash if sizeof(data) is not w*4
   R_Tex2D *texture;
-  // nb: See if there is a free texture
+  
+  //- nb: see if there is a free texture
   texture = r_state->first_free_tex2d;
   if(!texture)
   {
@@ -766,38 +778,6 @@ r_tex2d_release(R_Handle handle)
   }
   SAFE_RELEASE(texture->texture);
   SAFE_RELEASE(texture->view);
-}
-
-internal void
-r_create_white_texture()
-{
-  u32 white_pixel = 0xFFFFFFFF; 
-  
-  D3D11_TEXTURE2D_DESC desc = {0};
-  {
-    desc.Width = 1;
-    desc.Height = 1;
-    desc.MipLevels = 1;
-    desc.ArraySize = 1;
-    desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-    desc.SampleDesc.Count = 1;
-    desc.Usage = D3D11_USAGE_IMMUTABLE;
-    desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-  }
-  D3D11_SUBRESOURCE_DATA init_data = {0};
-  {
-    init_data.pSysMem = &white_pixel;
-    init_data.SysMemPitch = sizeof(u32);
-  }
-  
-  ID3D11Texture2D* texture = NULL;
-  r_state->device->lpVtbl->CreateTexture2D(r_state->device, &desc, &init_data, &texture);
-  r_state->device->lpVtbl->CreateShaderResourceView(r_state->device, 
-                                                    (ID3D11Resource*)texture,
-                                                    NULL, 
-                                                    &r_tex2d_white.view);
-  
-  texture->lpVtbl->Release(texture);
 }
 
 internal void 

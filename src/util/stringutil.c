@@ -136,40 +136,51 @@ str8_from_16_cstr(Arena *arena, u16 *str16, u32 size)
 }
 
 internal b32
-str8_match(String8 a, String8 b)
+str8_match(String8 a, String8 b, b32 ignore_case)
 {
   b32 result = 0;
   if(a.size == b.size)
   {
-    result = (memcmp(a.str, b.str, b.size)) == 0;
+    if(ignore_case)
+    {
+      result = 1;
+      for(u64 i = 0; i < a.size; i+=1)
+      {
+        u8 c1 = char_to_lower(a.str[i]);
+        u8 c2 = char_to_lower(b.str[i]);
+        if(c1 != c2)
+        {
+          result = 0;
+          break;
+        }
+      }
+    }
+    else
+    {
+      result = (memcmp(a.str, b.str, b.size)) == 0;
+    }
   }
   return result;
 }
 
 internal b32 
-str8_starts_with(String8 str, String8 prefix, b32 case_insensitive)
+str8_starts_with(String8 str, String8 prefix, b32 ignore_case)
 {
   str.size = ClampTop(prefix.size, str.size);
-  return str8_match(str, prefix);
+  return str8_match(str, prefix, ignore_case);
 }
 
 internal b32 
-str8_ends_with(String8 str, String8 suffix, b32 case_insensitive)
+str8_ends_with(String8 str, String8 suffix, b32 ignore_case)
 {
   u64 offset = str.size;
   str.size = ClampTop(suffix.size, str.size);
   str.str = (str.str + offset) - suffix.size;
-  return str8_match(str, suffix);
+  return str8_match(str, suffix, ignore_case);
 }
 
 internal b32 
 str8_contains(String8 str1, String8 str2, b32 case_insensitive)
-{
-  // TODO(nb): 
-}
-
-internal String8
-str8_to_lower(Arena *arena, String8 str)
 {
   // TODO(nb): 
 }

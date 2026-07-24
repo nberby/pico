@@ -29,32 +29,9 @@ internal String8List
 res_get_files_in_directory(Arena *arena)
 {
   String8List result = {0};
-  WIN32_FIND_DATAW find_data;
-  HANDLE find_handle = FindFirstFileW(L"*", &find_data);
-  do
-  {
-    // nb: skip directory heading ('.' and '..')
-    if(find_data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) 
-    {
-      continue;
-    }
-    u32 len = wcslen(find_data.cFileName);
-    String8 string8 = str8_from_16_cstr(arena, find_data.cFileName, len);
-    str8_list_push(res_state->arena, &result, string8);
-  }while (FindNextFileW(find_handle, &find_data) != 0);
   
-  FindClose(find_handle);
-  res_filter_images(result);
-  return result;
-}
-
-internal String8List
-res_filter_images(String8List list)
-{
-  String8List result = {0};
-  
-  // nb: accepted files
-  String8 extentions[] =
+  //- nb: accepted files
+  const String8 extensions[] =
   {
     String(".png"),
     String(".jpeg"),
@@ -64,16 +41,32 @@ res_filter_images(String8List list)
     String(".ico"),
     String(".gif"),
   };
-  
-  String8Node *node = list.first;
-  while(node)
+  WIN32_FIND_DATAW find_data;
+  HANDLE find_handle = FindFirstFileW(L"*", &find_data);
+  do
   {
-    OutputDebugString(node->string.str);
-    OutputDebugString("\n");
-    node = node->next;
-  }
+    
+    // nb: skip directory heading ('.' and '..')
+    if(find_data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) 
+    {
+      continue;
+    }
+    u32 len = wcslen(find_data.cFileName);
+    String8 string8 = str8_from_16_cstr(arena, find_data.cFileName, len);
+    
+    //- nb: filter images
+    for(u32 i = 0; i < sizeof(extensions) / sizeof(extensions[0]); i+=1)
+    {
+      if(str8_ends_with(string8, extensions[i], 1))
+      {
+        str8_list_push(res_state->arena, &result, string8);
+        break;
+      }
+    }
+    
+  }while (FindNextFileW(find_handle, &find_data) != 0);
   
-  
+  FindClose(find_handle);
   return result;
 }
 

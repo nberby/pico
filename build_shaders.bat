@@ -9,12 +9,12 @@ set INPUT_HLSL=src/shader/shaders.hlsl
 set VS_ENTRY=VSMain
 set VS_PROFILE=vs_5_0
 set VS_VAR=vsshader_main
-set OUTPUT_VS_H=src/shader/vsshader_main.h
+set OUTPUT_VS_H=src/shader/vshader_main.inc
 
 set PS_ENTRY=PSMain
 set PS_PROFILE=ps_5_0
 set PS_VAR=psshader_main
-set OUTPUT_PS_H=src/shader/psshader_main.h
+set OUTPUT_PS_H=src/shader/pshader_main.inc
 
 :: ==========================================
 :: COMPILE SHADERS

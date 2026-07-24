@@ -27,6 +27,7 @@ f_draw_string(String8 string, f32 start_x, f32 start_y, u32 color)
   
   Temp temp = temp_begin(f_state->frame_arena);
   String32 str32 = str32_from_8(temp.arena, string);
+  
   while(instance_count < str32.size)
   {
     char *ptr = string.str + instance_count;
@@ -60,8 +61,6 @@ f_draw_string(String8 string, f32 start_x, f32 start_y, u32 color)
       {glyph.u0, glyph.v0, uv_w, uv_h},
       {color}
     };
-    
-    
     instance_count++;
     cursor_x += (f32)glyph.advance;
   }
@@ -70,7 +69,6 @@ f_draw_string(String8 string, f32 start_x, f32 start_y, u32 color)
     u32 batch_size = instance_count - batch_start_idx;
     r_submit_batch(&instance_data[batch_start_idx], batch_size, active_texture);
   }
-  
 }
 
 // TODO(nb): CJK support
@@ -237,20 +235,29 @@ internal F_Atlas*
 f_atlas_alloc()
 {
   OutputDebugString("f_atlas_alloc(): Atlas allocated\n");
+  
   F_Atlas *atlas = arena_push(f_state->arena, sizeof(F_Atlas));
   {
     atlas->next = NULL;
-    atlas->texture = r_tex2d_alloc(F_ATLAS_SIZE, F_ATLAS_SIZE, NULL);
+    atlas->texture = r_tex2d_alloc(F_ATLAS_SIZE, F_ATLAS_SIZE, 0);
     atlas->cpu_buffer = arena_push(f_state->arena, F_ATLAS_SIZE * F_ATLAS_SIZE * 4);
     atlas->shelf_x = 0;
     atlas->shelf_y = 0;
     atlas->shelf_h = 0;
   }
   
+  
   // nb: if no atlas is active
   if(f_state->atlas_count == 0)
   {
     f_state->atlas = atlas;
+    
+    // TODO(nb): make sure this works
+    // nb: reserve top left for a white pixel
+    const u8 initial_texture[] = {0xff, 0xff, 0xff, 0xff};
+    r_tex2d_update_subregion(f_state->atlas->texture, 0, 0, 1, 1, initial_texture);
+    f_state->atlas->shelf_x += 1;
+    f_state->atlas->shelf_y += 1;
   }else
   {
     

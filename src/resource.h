@@ -15,8 +15,6 @@ struct RES_State
 internal void res_init();
 internal void res_destroy();
 internal String8List res_get_files_in_directory(Arena *arena);
-// TODO(nb): more general filter function in stringutil?
-internal String8List res_filter_images(String8List list);
 internal R_Handle res_load_image_from_file(u16 *filename);
 
 global RES_State *res_state = 0;

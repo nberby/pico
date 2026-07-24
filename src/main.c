@@ -22,8 +22,9 @@ typedef float       f32;
 typedef double      f64;
 typedef i32         b32;
 
-#define internal    static
-#define global      static
+#define internal      static
+#define global        static
+#define local_persist static
 
 #define Kilobytes(x) x*1024
 #define Megabytes(x) x*1024*1024
@@ -293,18 +294,20 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       ////////////////////////////////
       r_draw_texture_centered(texture);
       r_draw_texture(baked_texture, 0, 200);
-      int ih = 120;
-      while(node)
-      {
-        f_draw_string(node->string, 0, ih, 0xffffffff);
-        ih+=20;
-        node = node->next;
-      }
-      node = list.first;
-      //r_submit_batch(&idata, 1, magenta_texture);
-      //r_draw_box(10, r_state->height - 70, 200, 60, 0x80ffff80);
-      //f_draw_string(String("Test drawing"), 12, r_state->height - 70, 0xffffffff);
       
+      //- nb: draw strings of images in folder
+      {
+        int ih = 120;
+        while(node)
+        {
+          f_draw_string(node->string, 0, ih, 0xffffffff);
+          ih+=20;
+          node = node->next;
+        }
+        node = list.first;
+      }
+      
+      //- nb: draw font atlases
       F_Atlas *atlas = f_state->atlas;
       for(u32 idx = 0; atlas != NULL; idx++)
       {
@@ -313,9 +316,9 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       }
       if(test_mode)
       {
-        f_draw_string(String("Watch Pins"), 
+        f_draw_string(String("just a random string to test12305"), 
                       0, 
-                      250,
+                      50,
                       0xffffffff);
       }
       

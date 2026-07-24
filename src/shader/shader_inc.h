@@ -3,8 +3,8 @@
 #ifndef SHADER_INC_H
 #define SHADER_INC_H
 
-#include "vsshader_main.h"
-#include "psshader_main.h"
+#include "vshader_main.inc"
+#include "pshader_main.inc"
 
 
 #endif //SHADER_INC_H

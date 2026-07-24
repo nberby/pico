@@ -74,13 +74,11 @@ internal String8 str8_from_16_cstr(Arena *arena, u16 *str16, u32 size);
 
 ////////////////////////////////
 //~ nb: String filtering functions
-internal b32 str8_starts_with(String8 str, String8 prefix, b32 case_insensitive);
-internal b32 str8_ends_with(String8 str, String8 suffix, b32 case_insensitive);
-internal b32 str8_contains(String8 str, String8 substring, b32 case_insensitive);
+internal b32 str8_starts_with(String8 str, String8 prefix, b32 ignore_case);
+internal b32 str8_ends_with(String8 str, String8 suffix, b32 ignore_case);
+internal b32 str8_contains(String8 str, String8 substring, b32 ignore_case);
 
-internal b32 str8_match(String8 a, String8 b);
-
-internal String8 str8_to_lower(Arena *arena, String8 str);
+internal b32 str8_match(String8 a, String8 b, b32 ignore_case);
 
 ////////////////////////////////
 //~ nb: Character functions

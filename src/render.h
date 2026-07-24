@@ -107,9 +107,9 @@ internal void r_draw_texture_centered(R_Handle texture);
 internal void r_clear(const float *color);
 internal void r_present();
 
-internal R_Handle r_tex2d_alloc(u32 w, u32 h, void *data);
+internal R_Handle r_tex2d_alloc(u32 w, u32 h, u8 *data);
 internal void r_tex2d_release(R_Handle handle);
-internal void r_update_subregion(R_Handle, u32 x, u32 y, u32 w, u32 h, void *data);
+internal void r_tex2d_update_subregion(R_Handle, u32 x, u32 y, u32 w, u32 h, void *data);
 
 // nb: converts 4 floats to 4 shorts, for use as UV rects
 internal void r_pack_uv_rect_simd(const f32 *uv_in, u16 *uv_out);
@@ -118,7 +118,6 @@ internal void r_pack_uv_rect_simd(const f32 *uv_in, u16 *uv_out);
 //~ nb: Helper functions
 internal R_Tex2D *r_tex2d_from_handle(R_Handle handle);
 internal R_Handle r_handle_from_tex2d(R_Tex2D *texture);
-internal void r_create_white_texture();
 
 global R_State *r_state = 0;
 global R_Tex2D r_tex2d_nil = {&r_tex2d_nil};
