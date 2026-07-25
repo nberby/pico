@@ -53,7 +53,7 @@ global int test_mode = 0;
 
 #include "render.c"
 #include "font.c"
-#include "resource.c"
+#include "gallery.c"
 
 ////////////////////////////////
 //~ nb: Message callback

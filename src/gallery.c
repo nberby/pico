@@ -1,4 +1,4 @@
-#include "resource.h"
+#include "gallery.h"
 
 #pragma comment(lib, "windowscodecs")
 

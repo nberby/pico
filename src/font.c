@@ -69,6 +69,7 @@ f_draw_string(String8 string, f32 start_x, f32 start_y, u32 color)
     u32 batch_size = instance_count - batch_start_idx;
     r_submit_batch(&instance_data[batch_start_idx], batch_size, active_texture);
   }
+  temp_end(temp);
 }
 
 // TODO(nb): CJK support
