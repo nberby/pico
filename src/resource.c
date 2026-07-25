@@ -3,30 +3,30 @@
 #pragma comment(lib, "windowscodecs")
 
 internal void
-res_init()
+gal_init()
 {
   Arena *arena = arena_alloc();
-  res_state = arena_push(arena, sizeof(RES_State));
-  res_state->arena = arena;
+  gal_state = arena_push(arena, sizeof(GAL_State));
+  gal_state->arena = arena;
   
   HRESULT hr = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
   hr = CoCreateInstance(&CLSID_WICImagingFactory2, 
                         NULL, 
                         CLSCTX_INPROC_SERVER, 
                         &IID_IWICImagingFactory,
-                        (void**)&res_state->wic_factory);
+                        (void**)&gal_state->wic_factory);
 }
 
 internal void
-res_destroy()
+gal_destroy()
 {
-  SAFE_RELEASE(res_state->wic_factory);
+  SAFE_RELEASE(gal_state->wic_factory);
   CoUninitialize();
-  arena_release(res_state->arena);
+  arena_release(gal_state->arena);
 }
 
 internal String8List
-res_get_images_in_directory(Arena *arena)
+gal_get_images_in_directory(Arena *arena)
 {
   String8List result = {0};
   
@@ -59,7 +59,7 @@ res_get_images_in_directory(Arena *arena)
     {
       if(str8_ends_with(string8, extensions[i], 1))
       {
-        str8_list_push(res_state->arena, &result, string8);
+        str8_list_push(gal_state->arena, &result, string8);
         break;
       }
     }
@@ -71,14 +71,14 @@ res_get_images_in_directory(Arena *arena)
 }
 
 internal R_Handle
-res_load_image_from_file(Arena *arena, u16 *filename)
+gal_load_image_from_file(Arena *arena, u16 *filename)
 {
   // TODO(nb): error checking
   HRESULT hr = S_OK;
   
   // nb: create decoder
   IWICBitmapDecoder *decoder;
-  hr = res_state->wic_factory->lpVtbl->CreateDecoderFromFilename(res_state->wic_factory,
+  hr = gal_state->wic_factory->lpVtbl->CreateDecoderFromFilename(gal_state->wic_factory,
                                                                  filename, 
                                                                  NULL, 
                                                                  GENERIC_READ, 
@@ -94,7 +94,7 @@ res_load_image_from_file(Arena *arena, u16 *filename)
   
   // nb: convert to RGBA
   IWICFormatConverter *converter;
-  hr = res_state->wic_factory->lpVtbl->CreateFormatConverter(res_state->wic_factory,
+  hr = gal_state->wic_factory->lpVtbl->CreateFormatConverter(gal_state->wic_factory,
                                                              &converter);
   hr = converter->lpVtbl->Initialize(converter,
                                      (IWICBitmapSource*)frame,
@@ -124,4 +124,16 @@ res_load_image_from_file(Arena *arena, u16 *filename)
   frame->lpVtbl->Release(frame);
   decoder->lpVtbl->Release(decoder);
   return handle;
+}
+
+internal void
+gal_next_picture()
+{
+  
+}
+
+internal void
+gal_previous_picture()
+{
+  
 }

@@ -644,12 +644,6 @@ r_draw_texture_centered(R_Handle texture)
   r_submit_batch(&instance_data, 1, texture);
 }
 
-internal int
-r_handle_compare(R_Handle h1, R_Handle h2)
-{
-  return r_tex2d_from_handle(h1) == r_tex2d_from_handle(h2);
-}
-
 internal R_Tex2D *
 r_tex2d_from_handle(R_Handle handle)
 {
@@ -683,7 +677,7 @@ r_tex2d_alloc(Arena *arena, u32 w, u32 h, u8 *data)
   {
     u64 gen = texture->generation;
     r_state->first_free_tex2d = r_state->first_free_tex2d->next;
-    memset(texture, 0, sizeof(R_Tex2D));
+    ZeroMemory(texture, sizeof(R_Tex2D));
     texture->generation = gen;
   }
   texture->generation += 1;

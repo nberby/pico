@@ -80,9 +80,17 @@ LRESULT CALLBACK WndProc(HWND hwnd,
     {
       PostQuitMessage(0);
     }
-    if(wParam == VK_SPACE)
+    else if(wParam == VK_SPACE)
     {
       test_mode = !test_mode;
+    }
+    else if(wParam == VK_RIGHT)
+    {
+      gal_next_picture();
+    }
+    else if(wParam == VK_LEFT)
+    {
+      gal_previous_picture();
     }
     break;
     
@@ -187,7 +195,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
     //- nb: subsystem inits
     r_init();
     f_init();
-    res_init();
+    gal_init();
     ////////////////////////////////
     r_set_window(hwnd, 976, 680);
     // NOTE(nb): ShowWindow() issues a WM_SIZE event, which will create size dependant resources for us 
@@ -195,7 +203,9 @@ int WINAPI wWinMain(HINSTANCE hInstance,
   }
   ////////////////////////////////
   
-  R_Handle texture = res_load_image_from_file(res_state->arena, L"image.png");
+  
+  R_Handle texture = gal_load_image_from_file(gal_state->arena, L"1765512107513893.png");
+#if 0  
   R_Handle baked_texture = f_bake_string(String("Watch Pins"));
   
   //- nb: Magenta texture
@@ -213,8 +223,11 @@ int WINAPI wWinMain(HINSTANCE hInstance,
     R_UV_FULL,
     {0xffffffff},
   };
+#endif
   
-  String8List list = res_get_images_in_directory(res_state->arena);
+  String8List list = gal_get_images_in_directory(gal_state->arena);
+  
+  
   String8Node *node = list.first;
   ////////////////////////////////
   //- nb: message loop
@@ -231,8 +244,11 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       float colors[4] = {0.0f, 0.0f, 0.0f, 1.0f};
       r_clear(colors);
       ////////////////////////////////
+      
       r_draw_texture_centered(texture);
+#if 0      
       r_draw_texture(baked_texture, 0, 200);
+#endif
       
       //- nb: draw strings of images in folder
       {
@@ -270,9 +286,11 @@ int WINAPI wWinMain(HINSTANCE hInstance,
     }
   }
   r_tex2d_release(texture);
+#if 0
   r_tex2d_release(baked_texture);
   r_tex2d_release(magenta_texture);
-  res_destroy();
+#endif
+  gal_destroy();
   f_destroy();
   r_destroy();
   return 0;

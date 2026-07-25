@@ -1,22 +1,38 @@
 /* date = July 20th 2026 8:00 am */
 
-#ifndef RESOURCE_H
-#define RESOURCE_H
+#ifndef GALLERY_H
+#define GALLERY_H
 
 #include <wincodec.h>
 
-typedef struct RES_State RES_State;
-struct RES_State
+
+//- nb: maintains information about the current directory
+typedef struct GAL_Directory GAL_Directory;
+struct GAL_Directory
+{
+  String8List file_list;
+  R_Handle    *file_data;
+  u32         cursor;
+  
+  Vec2        camera;
+  Vec2        ratio;
+};
+
+typedef struct GAL_State GAL_State;
+struct GAL_State
 {
   Arena              *arena;
   IWICImagingFactory *wic_factory;
 };
 
-internal void res_init();
-internal void res_destroy();
-internal String8List res_get_images_in_directory(Arena *arena);
-internal R_Handle res_load_image_from_file(Arena *arena, u16 *filename);
+internal void gal_init();
+internal void gal_destroy();
+internal String8List gal_get_images_in_directory(Arena *arena);
+internal R_Handle gal_load_image_from_file(Arena *arena, u16 *filename);
 
-global RES_State *res_state = 0;
+internal void gal_next_picture();
+internal void gal_previous_picture();
 
-#endif //RESOURCE_H
+global GAL_State *gal_state = 0;
+
+#endif //GALLERY_H
