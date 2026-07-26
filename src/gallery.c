@@ -97,7 +97,10 @@ gal_animate(double dt)
 internal void
 gal_reset()
 {
-  
+  if(!gal_state->current_image)
+  {
+    return;
+  }
   // TODO(nb): re-center on window size change
   
   const iVec2 win_size = (iVec2){r_state->width, r_state->height};

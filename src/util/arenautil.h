@@ -7,6 +7,15 @@
 #define COMMIT_SIZE  Kilobytes(64)
 #define PAGE_SIZE 4096
 
+typedef struct ArenaStats ArenaStats;
+struct ArenaStats
+{
+  u64 used;
+  u64 committed;
+  u64 reserved;
+  u32 blocks;
+};
+
 ////////////////////////////////
 //~ nb: Arena struct
 typedef struct Arena Arena;
@@ -46,6 +55,10 @@ internal void *arena_push(Arena *arena, u64 size);
 internal void *arena_push_zero(Arena *arena, u64 size);
 internal void arena_pop_to(Arena *arena, u64 pos);
 internal void arena_clear(Arena *arena);
+
+////////////////////////////////
+//~ nb: Helper functions
+internal ArenaStats arena_get_stats(Arena *arena);
 
 ////////////////////////////////
 //~ nb: Temp functions

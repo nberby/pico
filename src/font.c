@@ -504,6 +504,7 @@ f_bake_glyphs(String8 string)
   }
 }
 
+// NOTE(nb): unused for now
 internal R_Handle
 f_bake_string(String8 string)
 {
@@ -578,7 +579,7 @@ f_bake_string(String8 string)
                                          DWRITE_MEASURING_MODE_NATURAL,
                                          &glyph_run,
                                          f_state->rendering_params_smooth_hinted,
-                                         0xFFFFFFFF, // Foreground color
+                                         0xFFFFFFFF,
                                          &bounds_rect);
   
   DIBSECTION dib = {0};
@@ -600,7 +601,7 @@ f_bake_string(String8 string)
       upload_buffer[upload_idx + 0] = 255;
       upload_buffer[upload_idx + 1] = 255;
       upload_buffer[upload_idx + 2] = 255;
-      upload_buffer[upload_idx + 3] = intensity; // Write to Alpha channel
+      upload_buffer[upload_idx + 3] = intensity; // write to Alpha channel
     }
   }
   

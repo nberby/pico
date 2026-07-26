@@ -307,7 +307,7 @@ struct F_State
   IDWriteFontFace           *font_face;
   
   //- nb: atlas
-  // TODO(nb): create a system to chain atlas textures
+  // TODO(nb): atlas eviction? probably not
   F_Atlas                   *atlas;
   u32                       atlas_count;  // current atlas count
   R_Handle                  ascii_atlas;

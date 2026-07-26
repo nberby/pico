@@ -106,6 +106,25 @@ arena_clear(Arena *arena)
 }
 
 ////////////////////////////////
+//~ nb: Helper functions
+internal ArenaStats
+arena_get_stats(Arena *arena)
+{
+  ArenaStats stats = {0};
+  if (arena)
+  {
+    for(Arena *curr = arena->current; curr; curr = curr->prev)
+    {
+      stats.used      += curr->pos;
+      stats.committed += curr->committed;
+      stats.reserved  += curr->reserved;
+      stats.blocks    += 1;
+    }
+  }
+  return stats;
+}
+
+////////////////////////////////
 //~ nb: Temp functions
 internal Temp 
 temp_begin(Arena *arena)

@@ -24,8 +24,9 @@ struct GAL_State
   u32                image_count;
   u32                image_idx;
   
-  
+  // TODO(nb): remove this
   GAL_Image          *current_image;
+  
   iVec2              original_size;
   Vec2               current_offset;
   Vec2               current_size;

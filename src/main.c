@@ -52,6 +52,30 @@ global int test_mode = 0;
 #include "font.c"
 #include "gallery.c"
 
+internal void
+debug_draw_arena_stat(Arena *arena, char *label, f32 x, f32 y, u32 color)
+{
+  ArenaStats stats = arena_get_stats(arena);
+  
+  char buffer[256];
+  int len = 0;
+  if (stats.blocks > 1)
+  {
+    len = sprintf_s(buffer, sizeof(buffer), "%s: %llu MB (%llu bytes) / %llu MB (%u blocks)", 
+                    label, stats.used / 1024/1024, stats.used, stats.reserved / 1024/1024, stats.blocks);
+  }
+  else
+  {
+    len = sprintf_s(buffer, sizeof(buffer), "%s: %llu MB (%llu bytes) / %llu MB", 
+                    label, stats.used / 1024/1024, stats.used, stats.reserved / 1024/1024);
+  }
+  
+  if (len > 0)
+  {
+    f_draw_string((String8){ (u8 *)buffer, (u64)len }, x, y, color);
+  }
+}
+
 ////////////////////////////////
 //~ nb: Message callback
 LRESULT CALLBACK WndProc(HWND hwnd,
@@ -98,6 +122,14 @@ LRESULT CALLBACK WndProc(HWND hwnd,
       else if(wParam == 'R')
       {
         gal_reset();
+      }
+      else if(wParam == 'L')
+      {
+        r_state->context->lpVtbl->PSSetSamplers(r_state->context, 0, 1, &r_state->linear_sampler);
+      }
+      else if(wParam == 'P')
+      {
+        r_state->context->lpVtbl->PSSetSamplers(r_state->context, 0, 1, &r_state->point_sampler);
       }
     }
     break;
@@ -297,9 +329,9 @@ int WINAPI wWinMain(HINSTANCE hInstance,
   ////////////////////////////////
   
   String8List list = gal_get_images_in_directory(gal_state->arena);
+  String8Node *node = list.first;
   gal_image_set(gal_state->images[0]);
   
-  String8Node *node = list.first;
   ////////////////////////////////
   //- nb: message loop
   MSG msg = {0};
@@ -320,9 +352,28 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       gal_animate(0.016);
       gal_draw();
       
+      if(list.count == 0)
+      {
+        f_draw_string(String("No images found in directory"), 0, 0, 0xffffffff);
+      }
+      
+      
       
       if(test_mode)
       {
+        //- nb: draw arenas
+        {
+          f32 y = 20.0f;
+          f32 line_height = 20.0f;
+          u32 text_color = 0xffffffff;
+          
+          debug_draw_arena_stat(r_state->arena,        "r_state->arena",        0, y, text_color); y += line_height;
+          debug_draw_arena_stat(f_state->arena,        "f_state->arena",        0, y, text_color); y += line_height;
+          debug_draw_arena_stat(f_state->frame_arena,  "f_state->frame_arena",  0, y, text_color); y += line_height;
+          debug_draw_arena_stat(gal_state->arena,      "gal_state->arena",      0, y, text_color); y += line_height;
+        }
+        
+        
         //- nb: draw strings of images in folder
         {
           int ih = 120;
@@ -339,7 +390,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
         F_Atlas *atlas = f_state->atlas;
         for(u32 idx = 0; atlas != NULL; idx++)
         {
-          r_draw_texture(atlas->texture, idx * F_ATLAS_SIZE, 0);
+          r_draw_texture(atlas->texture, 400 + idx * F_ATLAS_SIZE, 400);
           atlas = atlas->next;
         }
       }
