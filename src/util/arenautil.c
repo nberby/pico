@@ -36,7 +36,23 @@ arena_alloc_reserve(u64 capacity)
 internal void 
 arena_release(Arena *arena)
 {
-  VirtualFree(arena, 0, MEM_RELEASE);
+  if (!arena) 
+  {
+    return;
+  }
+  Arena *curr = arena->current;
+  Arena *root = arena;
+  while (curr)
+  {
+    Arena *prev = curr->prev;
+    if(curr != root)
+    {
+      VirtualFree(curr, 0, MEM_RELEASE);
+    }
+    curr = prev;
+  }
+  
+  VirtualFree(root, 0, MEM_RELEASE);
 }
 
 internal void *

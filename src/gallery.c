@@ -73,25 +73,27 @@ gal_animate(double dt)
   f32 decay_rate = 3.0f;
   f32 blend = 1.0f - expf(-decay_rate * dt);
   
-  // nb: interpolate sizes
-  gal_state->current_size.x += (gal_state->target_size.x - gal_state->current_size.x) * blend;
-  gal_state->current_size.y += (gal_state->target_size.y - gal_state->current_size.y) * blend;
+  // nb: error vectors
+  Vec2 size_err   = vec2_sub(gal_state->target_size,   gal_state->current_size);
+  Vec2 offset_err = vec2_sub(gal_state->target_offset, gal_state->current_offset);
   
-  // nb: interpolate offsets
-  gal_state->current_offset.x += (gal_state->target_offset.x - gal_state->current_offset.x) * blend;
-  gal_state->current_offset.y += (gal_state->target_offset.y - gal_state->current_offset.y) * blend;
+  // nb: step vectors forward
+  gal_state->current_size   = vec2_add(gal_state->current_size,   vec2_scale(size_err, blend));
+  gal_state->current_offset = vec2_add(gal_state->current_offset, vec2_scale(offset_err, blend));
   
   // nb: settling check
-  f32 diff_size_x   = fabsf(gal_state->target_size.x   - gal_state->current_size.x);
-  f32 diff_offset_x = fabsf(gal_state->target_offset.x - gal_state->current_offset.x);
+  f32 size_dist_sq   = vec2_dot(size_err, size_err);
+  f32 offset_dist_sq = vec2_dot(offset_err, offset_err);
   
-  if (diff_size_x < 0.1f && diff_offset_x < 0.1f)
+  if (size_dist_sq < 0.0001f && offset_dist_sq < 0.0001f)
   {
     gal_state->current_size   = gal_state->target_size;
     gal_state->current_offset = gal_state->target_offset;
     
-    gal_state->is_animating = 0;
+    gal_state->is_animating = 0; 
   }
+  
+  return;
 }
 
 internal void
@@ -359,5 +361,12 @@ gal_zoom(i16 delta, iVec2 mouse_pos)
   gal_state->target_size = new_target_size;
   gal_state->target_offset = new_target_offset;
   
+  gal_state->is_animating = 1;
+}
+
+internal void
+gal_pan(Vec2 vel)
+{
+  gal_state->target_offset = vec2_add(gal_state->target_offset, vel);
   gal_state->is_animating = 1;
 }

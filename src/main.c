@@ -131,6 +131,23 @@ LRESULT CALLBACK WndProc(HWND hwnd,
       {
         r_state->context->lpVtbl->PSSetSamplers(r_state->context, 0, 1, &r_state->point_sampler);
       }
+      else if(wParam == 'W')
+      {
+        gal_pan((Vec2){0, -100.0});
+      }
+      else if(wParam == 'A')
+      {
+        gal_pan((Vec2){-100.0, 0});
+      }
+      else if(wParam == 'S')
+      {
+        gal_pan((Vec2){0, 100.0});
+      }
+      else if(wParam == 'D')
+      {
+        gal_pan((Vec2){100.0, 0});
+      }
+      
     }
     break;
     
@@ -361,6 +378,11 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       
       if(test_mode)
       {
+        if(gal_state->is_animating)
+        {
+          f_draw_string(String("Animating"), 400, 200, 0xffffff00);
+        }
+        
         //- nb: draw arenas
         {
           f32 y = 20.0f;

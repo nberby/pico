@@ -51,14 +51,15 @@ internal String8List gal_get_images_in_directory(Arena *arena);
 internal GAL_Image *gal_image_from_file(Arena *arena, String8 filename);
 internal R_Handle gal_image_from_file_raw(Arena *arena, String8 filename);
 
-
 // nb: sets the active image 
 internal void gal_image_set(GAL_Image *image);
 internal iVec2 gal_image_get_size(GAL_Image *image);
 internal void gal_image_next();
 internal void gal_image_previous();
 
+// TODO(nb): better interface for these
 internal void gal_zoom(i16 delta, iVec2 anchor);
+internal void gal_pan(Vec2 vel);
 
 global GAL_State *gal_state = 0;
 
