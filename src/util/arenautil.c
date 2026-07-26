@@ -5,14 +5,28 @@
 internal Arena *
 arena_alloc()
 {
-  void *ptr = VirtualAlloc(0, RESERVE_SIZE, MEM_RESERVE, PAGE_READWRITE);
-  VirtualAlloc(ptr, COMMIT_SIZE, MEM_COMMIT, PAGE_READWRITE);
-  Arena *arena = (Arena*)ptr;
+  return arena_alloc_reserve(RESERVE_SIZE);
+}
+
+internal Arena *
+arena_alloc_reserve(u64 capacity)
+{
+  u64 reserve = RESERVE_SIZE;
+  if(capacity > reserve)
   {
+    reserve = capacity;
+  }
+  
+  void *ptr = VirtualAlloc(0, reserve, MEM_RESERVE, PAGE_NOACCESS);
+  VirtualAlloc(ptr, COMMIT_SIZE, MEM_COMMIT, PAGE_READWRITE);
+  Arena *arena = ptr;
+  {
+    arena->prev         = 0;
+    arena->current      = arena;
     arena->pos          = AlignPow2(sizeof(Arena), 16);
     arena->base_pos     = 0;
-    arena->reserved     = RESERVE_SIZE;
-    arena->reserve_size = RESERVE_SIZE;
+    arena->reserved     = reserve;
+    arena->reserve_size = reserve;
     arena->committed    = COMMIT_SIZE;
     arena->commit_size  = COMMIT_SIZE;
   }
@@ -28,31 +42,43 @@ arena_release(Arena *arena)
 internal void *
 arena_push(Arena *arena, u64 size)
 {
-  u64 pos_pre = AlignPow2(arena->pos, 16);
+  Arena *current = arena->current;
+  u64 pos_pre = AlignPow2(current->pos, 16);
   u64 pos_pst = pos_pre + size;
   
-  // TODO(nb): chain more arenas
-  if(pos_pst > arena->reserved)
+  //- (nb): chain another block
+  if(pos_pst > current->reserved)
   {
-    __debugbreak();
+    u64 header_size = AlignPow2(sizeof(Arena), 16);
+    u64 needed_size = size + header_size;
+    
+    Arena *new_block = arena_alloc_reserve(needed_size);
+    
+    new_block->prev = current;
+    new_block->base_pos = current->base_pos + current->pos;
+    
+    current = new_block;
+    arena->current = current;
+    
+    pos_pre = AlignPow2(current->pos, 16);
+    pos_pst = pos_pre + size;
   }
   
-  // nb: commit new pages
-  if(arena->committed < pos_pst)
+  //- nb: commit new pages
+  if(current->committed < pos_pst)
   {
-    //__debugbreak();
-    u64 cmt_pst_aligned = pos_pst + arena->commit_size - 1;
-    cmt_pst_aligned -= cmt_pst_aligned % arena->commit_size;
-    u64 cmt_pst_clamped = ClampTop(cmt_pst_aligned, arena->reserved);
-    u64 cmt_size = cmt_pst_clamped - arena->committed;
-    u8 *cmt_ptr = (u8 *)arena + arena->committed;
+    u64 cmt_pst_aligned = pos_pst + current->commit_size - 1;
+    cmt_pst_aligned -= cmt_pst_aligned % current->commit_size;
+    u64 cmt_pst_clamped = ClampTop(cmt_pst_aligned, current->reserved);
+    u64 cmt_size = cmt_pst_clamped - current->committed;
+    u8 *cmt_ptr = (u8 *)current + current->committed;
     VirtualAlloc(cmt_ptr, cmt_size, MEM_COMMIT, PAGE_READWRITE);
-    arena->committed = cmt_pst_clamped;
+    current->committed = cmt_pst_clamped;
   }
   
-  // nb: return the start of the allocation, then update the cursor
-  void *result = (u8*)arena + pos_pre;
-  arena->pos = pos_pst;
+  //- nb: return the start of the allocation, then update the cursor
+  void *result = (u8*)current + pos_pre;
+  current->pos = pos_pst;
   return result;
 }
 

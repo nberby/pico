@@ -3,17 +3,27 @@
 #ifndef ARENAUTIL_H
 #define ARENAUTIL_H
 
+#define RESERVE_SIZE Megabytes(64)
+#define COMMIT_SIZE  Kilobytes(64)
+#define PAGE_SIZE 4096
+
 ////////////////////////////////
 //~ nb: Arena struct
 typedef struct Arena Arena;
 struct Arena
 {
-  void   *base_ptr;
+  // nb: for chaining
+  Arena *prev;
+  Arena *current;
+  ////////////////////////////////
+  
+  // nb: block-specific info
+  u64    base_pos; // 0 for root
   u64    reserved;
   u64    committed;
   u64    pos;
   
-  u64    base_pos;
+  // nb: constants
   u64    reserve_size;
   u64    commit_size;
 };
@@ -30,6 +40,7 @@ struct Temp
 /////////////////////////////////
 //~ nb: Arena functions
 internal Arena *arena_alloc();
+internal Arena *arena_alloc_reserve(u64 capacity);
 internal void arena_release(Arena *arena);
 internal void *arena_push(Arena *arena, u64 size);
 internal void *arena_push_zero(Arena *arena, u64 size);

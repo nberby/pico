@@ -5,39 +5,11 @@
 
 #include <wincodec.h>
 
-
-typedef enum GAL_Extension GAL_Extension;
-enum GAL_Extension
-{
-  GAL_JPG,
-  GAL_JPEG,
-  GAL_PNG,
-  GAL_BMP,
-  GAL_GIF,
-  GAL_TIFF,
-  GAL_ICO
-};
-
-typedef struct GAL_AnimationInfo GAL_AnimationInfo;
-struct GAL_AnimationInfo
-{
-  u32 frame;
-  u32 frame_count;
-  u32 fps;
-};
-
 typedef struct GAL_Image GAL_Image;
 struct GAL_Image
 {
-  GAL_Image         *next;
-  GAL_Image         *previous;
-  
-  //- nb: GIF
-  GAL_AnimationInfo animation_info;
-  
   String8           filename;
-  b32               is_loaded;
-  R_Handle          handle;
+  R_Handle          texture;
 };
 
 typedef struct GAL_State GAL_State;
@@ -47,22 +19,25 @@ struct GAL_State
   IWICImagingFactory *wic_factory;
   
   //- nb: Scene context
-  String8List        file_list;
+  //String8List        file_list;
+  GAL_Image          **images;
+  u32                image_count;
+  u32                image_idx;
+  
+  
   GAL_Image          *current_image;
-  u32                cursor;
-  
-  Vec2               current_offset;
-  Vec2               target_offset;
-  f32                scale;
-  
   iVec2              original_size;
+  Vec2               current_offset;
   Vec2               current_size;
+  
+  Vec2               target_offset;
   Vec2               target_size;
-  //Vec2               scaled_size;
   
   b32                is_animating;
   ////////////////////////////////
 };
+
+// TODO(nb): a cleanup function for when loading a different folder than the one the process spawned in
 
 internal void gal_init();
 internal void gal_destroy();

@@ -30,10 +30,6 @@ typedef i32         b32;
 #define Kilobytes(x) x*1024
 #define Megabytes(x) x*1024*1024
 
-#define RESERVE_SIZE Megabytes(64)
-#define COMMIT_SIZE  Kilobytes(64)
-#define PAGE_SIZE    4096
-
 #define ArraySize(s) sizeof(s) / sizeof(s[0])
 
 #define AlignPow2(pos, align) (((pos) + (align) - 1) & ~((align) - 1))
@@ -300,11 +296,9 @@ int WINAPI wWinMain(HINSTANCE hInstance,
   }
   ////////////////////////////////
   
-  GAL_Image *img = gal_image_from_file(gal_state->arena, String("1765512107513893.png"));
-  
-  gal_image_set(img);
-  
   String8List list = gal_get_images_in_directory(gal_state->arena);
+  gal_image_set(gal_state->images[0]);
+  
   String8Node *node = list.first;
   ////////////////////////////////
   //- nb: message loop
@@ -326,31 +320,28 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       gal_animate(0.016);
       gal_draw();
       
-      //- nb: draw strings of images in folder
-      {
-        int ih = 120;
-        while(node)
-        {
-          f_draw_string(node->string, 0, ih, 0xffffffff);
-          ih+=20;
-          node = node->next;
-        }
-        node = list.first;
-      }
       
-      //- nb: draw font atlases
-      F_Atlas *atlas = f_state->atlas;
-      for(u32 idx = 0; atlas != NULL; idx++)
-      {
-        r_draw_texture(atlas->texture, idx * F_ATLAS_SIZE, 0);
-        atlas = atlas->next;
-      }
       if(test_mode)
       {
-        f_draw_string(String("just a random string to test12305"), 
-                      0, 
-                      50,
-                      0xffffffff);
+        //- nb: draw strings of images in folder
+        {
+          int ih = 120;
+          while(node)
+          {
+            f_draw_string(node->string, 0, ih, 0xffffffff);
+            ih+=20;
+            node = node->next;
+          }
+          node = list.first;
+        }
+        
+        //- nb: draw font atlases
+        F_Atlas *atlas = f_state->atlas;
+        for(u32 idx = 0; atlas != NULL; idx++)
+        {
+          r_draw_texture(atlas->texture, idx * F_ATLAS_SIZE, 0);
+          atlas = atlas->next;
+        }
       }
       
       ////////////////////////////////

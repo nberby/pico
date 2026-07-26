@@ -24,7 +24,13 @@ gal_destroy()
   CoUninitialize();
   
   // TODO(nb): 
-  r_tex2d_release(gal_state->current_image->handle);
+  //r_tex2d_release(gal_state->current_image->texture);
+  
+  for(u32 idx = 0; idx < gal_state->image_count; idx += 1)
+  {
+    OutputDebugString(gal_state->images[idx]->filename.str);
+    r_tex2d_release(gal_state->images[idx]->texture);
+  }
   
   arena_release(gal_state->arena);
 }
@@ -36,7 +42,7 @@ gal_draw()
   {
     
     //- nb: draw the image centered
-    R_Tex2D *tex2d = r_tex2d_from_handle(gal_state->current_image->handle);
+    R_Tex2D *tex2d = r_tex2d_from_handle(gal_state->current_image->texture);
     InstanceData instance_data = 
     {
       {gal_state->current_offset.x, gal_state->current_offset.y}, 
@@ -46,11 +52,11 @@ gal_draw()
     };
     
     // TODO(nb): linear sampler
-    r_submit_batch(&instance_data, 1, gal_state->current_image->handle);
+    r_submit_batch(&instance_data, 1, gal_state->current_image->texture);
 #if 0    
     // constant buffer approach, probably way less efficient
     r_set_transform(gal_state->offset.x, gal_state->offset.y, gal_state->scale, gal_state->scale);
-    r_draw_texture(gal_state->current_image->handle, 0, 0);
+    r_draw_texture(gal_state->current_image->texture, 0, 0);
     r_set_transform(0, 0, 1, 1);
 #endif
   }
@@ -79,7 +85,7 @@ gal_animate(double dt)
   f32 diff_size_x   = fabsf(gal_state->target_size.x   - gal_state->current_size.x);
   f32 diff_offset_x = fabsf(gal_state->target_offset.x - gal_state->current_offset.x);
   
-  if (diff_size_x < 0.01f && diff_offset_x < 0.01f)
+  if (diff_size_x < 0.1f && diff_offset_x < 0.1f)
   {
     gal_state->current_size   = gal_state->target_size;
     gal_state->current_offset = gal_state->target_offset;
@@ -98,7 +104,6 @@ gal_reset()
   const iVec2 img_size = gal_image_get_size(gal_state->current_image);
   
   f32 scale_factor = Min(((f32)win_size.x / (f32)img_size.x), ((f32)win_size.y / (f32)img_size.y));
-  
   if (win_size.x == 0 || win_size.y == 0 || img_size.x == 0 || img_size.y == 0)
   {
     
@@ -130,7 +135,6 @@ gal_reset()
   gal_state->target_offset.y = floorf((win_size.y  - gal_state->target_size.y) * 0.5f);
   gal_state->target_offset.x = floorf((win_size.x  - gal_state->target_size.x) * 0.5f);
   //gal_state->current_size = gal_state->target_size;
-  gal_state->scale = scale_factor;
   gal_state->is_animating = 1;
 }
 
@@ -168,12 +172,28 @@ gal_get_images_in_directory(Arena *arena)
     {
       if(str8_ends_with(string8, extensions[i], 1))
       {
-        str8_list_push(gal_state->arena, &result, string8);
+        str8_list_push(arena, &result, string8);
         break;
       }
     }
     
   }while (FindNextFileW(find_handle, &find_data) != 0);
+  
+  
+  //- nb: load images
+  // TODO(nb): dont load every image, load adjacent images only
+  gal_state->images = arena_push(gal_state->arena, sizeof(GAL_Image*) * result.count);
+  gal_state->image_count = result.count;
+  
+  // Populate images
+  u32 image_idx = 0;
+  String8Node *node = result.first;
+  for(; image_idx < gal_state->image_count; image_idx += 1)
+  {
+    GAL_Image *img = gal_image_from_file(arena, node->string);
+    gal_state->images[image_idx] = img;
+    node = node->next;
+  }
   
   FindClose(find_handle);
   return result;
@@ -185,9 +205,9 @@ gal_image_from_file(Arena *arena, String8 filename)
   GAL_Image *img = arena_push_zero(arena, sizeof(GAL_Image));
   {
     img->filename = filename;
-    img->is_loaded = 1;
+    //img->is_loaded = 1;
   }
-  img->handle = gal_image_from_file_raw(arena, filename);
+  img->texture = gal_image_from_file_raw(arena, filename);
   return img;
 }
 
@@ -263,30 +283,44 @@ gal_image_set(GAL_Image *img)
     return;
   }
   gal_state->current_image = img;
-  const iVec2 img_size = gal_image_get_size(img);
-  gal_state->original_size = img_size;
   gal_reset();
-  OutputDebugString("Image set: ");
-  OutputDebugString(img->filename.str);
 }
 
 internal iVec2
 gal_image_get_size(GAL_Image *img)
 {
-  R_Tex2D *tex2d = r_tex2d_from_handle(img->handle);
+  R_Tex2D *tex2d = r_tex2d_from_handle(img->texture);
   return (iVec2){tex2d->width, tex2d->height};
 }
 
 internal void
 gal_image_next()
 {
-  
+  if(gal_state->image_idx == gal_state->image_count - 1)
+  {
+    // nb: no more images
+    return;
+  }
+  else
+  {
+    gal_state->image_idx += 1;
+    gal_image_set(gal_state->images[gal_state->image_idx]);
+  }
 }
 
 internal void
 gal_image_previous()
 {
-  
+  if(gal_state->image_idx == 0)
+  {
+    // nb: at the start already
+    return;
+  }
+  else
+  {
+    gal_state->image_idx -= 1;
+    gal_image_set(gal_state->images[gal_state->image_idx]);
+  }
 }
 
 internal void

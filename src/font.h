@@ -247,7 +247,7 @@ static inline UINT32                            IDWriteFont_Release             
 //- nb: constants
 #define F_ATLAS_SIZE     512
 #define F_GLYPH_MAP_SIZE 256
-#define F_FONT_SIZE      10 * 96.0f / 72.0f
+#define F_FONT_SIZE      16 * 96.0f / 72.0f
 
 typedef struct F_GlyphMetrics F_GlyphMetrics;
 struct F_GlyphMetrics
