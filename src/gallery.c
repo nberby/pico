@@ -59,32 +59,28 @@ gal_draw()
 internal void
 gal_animate(double dt)
 {
-  // 1. Clamp dt to prevent massive jumps after window freezes/drags
   if (dt > 0.1f) 
   {
     dt = 0.1f;
   }
   
-  
-  // 2. Exponential decay factor (15.0f gives a responsive, smooth feel)
   f32 decay_rate = 3.0f;
   f32 blend = 1.0f - expf(-decay_rate * dt);
   
-  // 3. Interpolate current size towards target size
+  // nb: interpolate sizes
   gal_state->current_size.x += (gal_state->target_size.x - gal_state->current_size.x) * blend;
   gal_state->current_size.y += (gal_state->target_size.y - gal_state->current_size.y) * blend;
   
-  // 2. Interpolate Offset synchronously
+  // nb: interpolate offsets
   gal_state->current_offset.x += (gal_state->target_offset.x - gal_state->current_offset.x) * blend;
   gal_state->current_offset.y += (gal_state->target_offset.y - gal_state->current_offset.y) * blend;
   
-  // 3. Settling check
+  // nb: settling check
   f32 diff_size_x   = fabsf(gal_state->target_size.x   - gal_state->current_size.x);
   f32 diff_offset_x = fabsf(gal_state->target_offset.x - gal_state->current_offset.x);
   
   if (diff_size_x < 0.01f && diff_offset_x < 0.01f)
   {
-    // Snap to exact final targets and sleep
     gal_state->current_size   = gal_state->target_size;
     gal_state->current_offset = gal_state->target_offset;
     
