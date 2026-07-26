@@ -6,16 +6,38 @@
 #include <wincodec.h>
 
 
-//- nb: maintains information about the current directory
-typedef struct GAL_Directory GAL_Directory;
-struct GAL_Directory
+typedef enum GAL_Extension GAL_Extension;
+enum GAL_Extension
 {
-  String8List file_list;
-  R_Handle    *file_data;
-  u32         cursor;
+  GAL_JPG,
+  GAL_JPEG,
+  GAL_PNG,
+  GAL_BMP,
+  GAL_GIF,
+  GAL_TIFF,
+  GAL_ICO
+};
+
+typedef struct GAL_AnimationInfo GAL_AnimationInfo;
+struct GAL_AnimationInfo
+{
+  u32 frame;
+  u32 frame_count;
+  u32 fps;
+};
+
+typedef struct GAL_Image GAL_Image;
+struct GAL_Image
+{
+  GAL_Image         *next;
+  GAL_Image         *previous;
   
-  Vec2        camera;
-  Vec2        ratio;
+  //- nb: GIF
+  GAL_AnimationInfo animation_info;
+  
+  String8           filename;
+  b32               is_loaded;
+  R_Handle          handle;
 };
 
 typedef struct GAL_State GAL_State;
@@ -23,15 +45,38 @@ struct GAL_State
 {
   Arena              *arena;
   IWICImagingFactory *wic_factory;
+  
+  //- nb: Scene context
+  String8List        file_list;
+  GAL_Image          *current_image;
+  u32                cursor;
+  
+  Vec2               offset;
+  f32                scale;
+  Vec2               scaled_size;
+  
+  b32                is_moving;
+  ////////////////////////////////
 };
 
 internal void gal_init();
 internal void gal_destroy();
-internal String8List gal_get_images_in_directory(Arena *arena);
-internal R_Handle gal_load_image_from_file(Arena *arena, u16 *filename);
+internal void gal_draw();
+internal void gal_reset();
 
-internal void gal_next_picture();
-internal void gal_previous_picture();
+internal String8List gal_get_images_in_directory(Arena *arena);
+
+internal GAL_Image *gal_image_from_file(Arena *arena, String8 filename);
+internal R_Handle gal_image_from_file_raw(Arena *arena, String8 filename);
+
+
+// nb: sets the active image 
+internal void gal_image_set(GAL_Image *image);
+internal iVec2 gal_image_get_size(GAL_Image *image);
+internal void gal_image_next();
+internal void gal_image_previous();
+
+internal void gal_zoom(i16 delta, iVec2 anchor);
 
 global GAL_State *gal_state = 0;
 

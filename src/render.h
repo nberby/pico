@@ -103,7 +103,6 @@ internal void r_handle_device_lost();
 internal void r_set_transform(f32 x, f32 y, f32 scale_x, f32 scale_y);
 internal void r_submit_batch(const InstanceData *data, u32 data_len, R_Handle texture);
 internal void r_draw_texture(R_Handle texture, f32 x, f32 y);
-internal void r_draw_texture_centered(R_Handle texture);
 internal void r_clear(const float *color);
 internal void r_present();
 

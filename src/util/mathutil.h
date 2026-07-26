@@ -21,22 +21,24 @@ struct Vec2
 {
   f32 x, y;
 };
-inline Vec2 vec2_add(Vec2 a, Vec2 b) { return (Vec2){a.x + b.x, a.y + b.y}; }
-inline Vec2 vec2_sub(Vec2 a, Vec2 b) { return (Vec2){a.x - b.x, a.y - b.y}; }
-inline Vec2 vec2_mul(Vec2 a, Vec2 b) { return (Vec2){a.x * b.x, a.y * b.y}; }
-inline f32  vec2_dot(Vec2 a, Vec2 b) { return a.x * b.x + a.y * b.y; }
-inline f32  vec2_len(Vec2 v)         { return sqrt(v.x * v.x + v.x * v.x); }
-inline Vec2 vec2_zero()              { return (Vec2){0, 0}; }
+inline Vec2 vec2_add(Vec2 a, Vec2 b)  { return (Vec2){a.x + b.x, a.y + b.y}; }
+inline Vec2 vec2_sub(Vec2 a, Vec2 b)  { return (Vec2){a.x - b.x, a.y - b.y}; }
+inline Vec2 vec2_mul(Vec2 a, Vec2 b)  { return (Vec2){a.x * b.x, a.y * b.y}; }
+inline f32  vec2_dot(Vec2 a, Vec2 b)  { return a.x * b.x + a.y * b.y; }
+inline Vec2 vec2_scale(Vec2 v, f32 s) { return (Vec2){v.x * s, v.y * s}; }
+inline f32  vec2_len(Vec2 v)          { return sqrt(v.x * v.x + v.x * v.x); }
+inline Vec2 vec2_zero()               { return (Vec2){0, 0}; }
 
 typedef struct Vec3 Vec3;
 struct Vec3
 {
   f32 x, y, z;
 };
-inline Vec3 vec3_add(Vec3 a, Vec3 b) { return (Vec3){a.x + b.x, a.y + b.y, a.z + b.z}; }
-inline Vec3 vec3_sub(Vec3 a, Vec3 b) { return (Vec3){a.x - b.x, a.y - b.y, a.z - b.z}; }
-inline Vec3 vec3_mul(Vec3 v, f32 s)  { return (Vec3){v.x * s, v.y * s, v.z * s}; }
-inline f32  vec3_dot(Vec3 v, f32 s)  { return v.x * v.x + v.y * v.y + v.z * v.z; }
+inline Vec3 vec3_add(Vec3 a, Vec3 b)   { return (Vec3){a.x + b.x, a.y + b.y, a.z + b.z}; }
+inline Vec3 vec3_sub(Vec3 a, Vec3 b)   { return (Vec3){a.x - b.x, a.y - b.y, a.z - b.z}; }
+inline Vec3 vec3_mul(Vec3 a, Vec3 b)   { return (Vec3){a.x * b.x, a.y * b.y, a.z * b.z}; }
+inline Vec3 vec3_scale(Vec3 v, f32 s)  { return (Vec3){v.x * s, v.y * s, v.z * s}; }
+inline f32  vec3_dot(Vec3 v, f32 s)    { return v.x * v.x + v.y * v.y + v.z * v.z; }
 inline Vec3 vec3_cross(Vec3 a, Vec3 b) 
 {
   return (Vec3)

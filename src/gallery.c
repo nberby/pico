@@ -22,7 +22,85 @@ gal_destroy()
 {
   SAFE_RELEASE(gal_state->wic_factory);
   CoUninitialize();
+  
+  // TODO(nb): 
+  r_tex2d_release(gal_state->current_image->handle);
+  
   arena_release(gal_state->arena);
+}
+
+internal void
+gal_draw()
+{
+  if(gal_state->current_image)
+  {
+    
+    //- nb: draw the image centered
+    R_Tex2D *tex2d = r_tex2d_from_handle(gal_state->current_image->handle);
+    InstanceData instance_data = 
+    {
+      {gal_state->offset.x, gal_state->offset.y}, 
+      {gal_state->scaled_size.x, gal_state->scaled_size.y}, 
+      R_UV_FULL,
+      {0xffffffff}
+    };
+    
+    // TODO(nb): linear sampler
+    r_submit_batch(&instance_data, 1, gal_state->current_image->handle);
+#if 0    
+    // constant buffer approach, probably way less efficient
+    r_set_transform(gal_state->offset.x, gal_state->offset.y, gal_state->scale, gal_state->scale);
+    r_draw_texture(gal_state->current_image->handle, 0, 0);
+    r_set_transform(0, 0, 1, 1);
+#endif
+  }
+}
+
+internal void
+gal_reset()
+{
+  
+  // TODO(nb): re-center on window size change
+#if 0  
+  if(!gal_state->current_image || gal_state->is_moving)
+  {
+    return;
+  }
+#endif
+  
+  const iVec2 win_size = (iVec2){r_state->width, r_state->height};
+  const iVec2 img_size = gal_image_get_size(gal_state->current_image);
+  f32 scale_factor = Min(((f32)win_size.x / (f32)img_size.x), ((f32)win_size.y / (f32)img_size.y));
+  
+  if (win_size.x == 0 || win_size.y == 0 || img_size.x == 0 || img_size.y == 0)
+  {
+    
+    //- nb: safety
+    gal_state->scaled_size = vec2_zero();
+    gal_state->offset      = vec2_zero();
+    return;
+  }
+  
+  if(scale_factor < 1.0)
+  {
+    
+    //- nb: too big, scale down to fit window aspect-ratio
+    gal_state->scaled_size.x = (f32)img_size.x * scale_factor;
+    gal_state->scaled_size.y = (f32)img_size.y * scale_factor;
+  }
+  else
+  {
+    
+    //- nb: dont scale, display at native 1:1 pixel size
+    scale_factor = 1.0f;
+    gal_state->scaled_size.x = (f32)img_size.x;
+    gal_state->scaled_size.y = (f32)img_size.y;
+  }
+  
+  //- nb: center the image in the window (floored to avoid sub-pixel blurring)
+  gal_state->offset.x = floorf((win_size.x  - gal_state->scaled_size.x) * 0.5f);
+  gal_state->offset.y = floorf((win_size.y  - gal_state->scaled_size.y) * 0.5f);
+  gal_state->scale = scale_factor;
 }
 
 internal String8List
@@ -70,22 +148,42 @@ gal_get_images_in_directory(Arena *arena)
   return result;
 }
 
+internal GAL_Image *
+gal_image_from_file(Arena *arena, String8 filename)
+{
+  GAL_Image *img  = arena_push_zero(arena, sizeof(GAL_Image));
+  {
+    img->filename = filename;
+    img->is_loaded = 1;
+  }
+  img->handle = gal_image_from_file_raw(arena, filename);
+  return img;
+}
+
+// nb: returns the raw handle to the image
 internal R_Handle
-gal_load_image_from_file(Arena *arena, u16 *filename)
+gal_image_from_file_raw(Arena *arena, String8 filename)
 {
   // TODO(nb): error checking
   HRESULT hr = S_OK;
   
+  Temp temp = temp_begin(gal_state->arena);
+  String16 str16 = str16_from_8(temp.arena, filename);
+  
   // nb: create decoder
   IWICBitmapDecoder *decoder;
   hr = gal_state->wic_factory->lpVtbl->CreateDecoderFromFilename(gal_state->wic_factory,
-                                                                 filename, 
+                                                                 str16.str, 
                                                                  NULL, 
                                                                  GENERIC_READ, 
                                                                  WICDecodeMetadataCacheOnDemand, 
                                                                  &decoder);
+  temp_end(temp);
+  
   if(FAILED(hr))
+  {
     return r_handle_from_tex2d(&r_tex2d_nil);
+  }
   
   
   // nb: get the first frame
@@ -127,13 +225,65 @@ gal_load_image_from_file(Arena *arena, u16 *filename)
 }
 
 internal void
-gal_next_picture()
+gal_image_set(GAL_Image *img)
+{
+  if(!img)
+  {
+    return;
+  }
+  gal_state->current_image = img;
+  gal_reset();
+  OutputDebugString("Image set: ");
+  OutputDebugString(img->filename.str);
+}
+
+internal iVec2
+gal_image_get_size(GAL_Image *img)
+{
+  R_Tex2D *tex2d = r_tex2d_from_handle(img->handle);
+  return (iVec2){tex2d->width, tex2d->height};
+}
+
+internal void
+gal_image_next()
 {
   
 }
 
 internal void
-gal_previous_picture()
+gal_image_previous()
 {
   
+}
+
+internal void
+gal_zoom(i16 delta, iVec2 mouse_pos)
+{
+  if (!gal_state->current_image) 
+  {
+    return;
+  }
+  
+  if (gal_state->scaled_size.x <= 0.0f || gal_state->scaled_size.y <= 0.0f) 
+  {
+    return;
+  }
+  
+  // nb: find normalized image coordinates under the cursor
+  f32 u = (mouse_pos.x - gal_state->offset.x) / gal_state->scaled_size.x;
+  f32 v = (mouse_pos.y - gal_state->offset.y) / gal_state->scaled_size.y;
+  
+  // nb: get zoom factor
+  const f32 zoom_step = 1.30f;
+  f32 zoom_factor = (delta > 0) ? zoom_step : (1.0f / zoom_step);
+  
+  Vec2 new_scaled_size;
+  new_scaled_size.x = gal_state->scaled_size.x * zoom_factor;
+  new_scaled_size.y = gal_state->scaled_size.y * zoom_factor;
+  
+  // nb: re-anchor offset
+  gal_state->offset.x = mouse_pos.x - (u * new_scaled_size.x);
+  gal_state->offset.y = mouse_pos.y - (v * new_scaled_size.y);
+  
+  gal_state->scaled_size = new_scaled_size;
 }

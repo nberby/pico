@@ -420,7 +420,7 @@ r_create_window_size_dependent_resources()
                                                                        &r_state->swapchain);
     Assert(SUCCEEDED(hr)); 
     
-    // This program does not support exclusive fullscreen, has no fullscreen descriptor. Prevent DXGI from responding to ALT+ENTER keybind
+    // his program does not support exclusive fullscreen, has no fullscreen descriptor. Prevent DXGI from responding to ALT+ENTER keybind
     r_state->dxgi_factory->lpVtbl->MakeWindowAssociation(r_state->dxgi_factory, r_state->hwnd, DXGI_MWA_NO_ALT_ENTER);
   }
   
@@ -627,23 +627,6 @@ r_draw_texture(R_Handle texture, f32 x, f32 y)
   r_submit_batch(&instance_data, 1, texture);
 }
 
-internal void
-r_draw_texture_centered(R_Handle texture)
-{
-  // TODO(nb): camera
-  R_Tex2D *tex2d = r_tex2d_from_handle(texture);
-  f32 x = (f32)(r_state->width / 2)  - (f32)(tex2d->width / 2);
-  f32 y = (f32)(r_state->height / 2) - (f32)(tex2d->height / 2);
-  InstanceData instance_data = 
-  {
-    {x, y}, 
-    {(float)tex2d->width, (float)tex2d->height}, 
-    R_UV_FULL,
-    {0xffffffff}
-  };
-  r_submit_batch(&instance_data, 1, texture);
-}
-
 internal R_Tex2D *
 r_tex2d_from_handle(R_Handle handle)
 {
@@ -756,8 +739,8 @@ r_tex2d_update_subregion(R_Handle handle,
                                               &dest_box,  
                                               pixel_data, 
                                               row_pitch,  // stride of a single row of the pixels
-                                              depth_pitch // stride of a single depth slice
-                                              );
+                                              depth_pitch);// stride of a single depth slice
+  
 }
 
 internal void 

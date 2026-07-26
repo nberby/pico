@@ -1,6 +1,6 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
-
+#include <windowsx.h>
 #pragma comment(lib, "user32")
 #pragma comment(lib, "ole32")
 
@@ -8,9 +8,10 @@
 #include <intrin.h>
 #define Assert(cond) do{ if(!(cond)) __debugbreak(); } while(0)
 #define AssertPow2(x) Assert(x > 0 && ( x & (x - 1)) == 0)
+#define Alert(message) MessageBox(0, message, "Alert", MB_OK)
 
 #include <stdint.h>
-typedef int8_t      s8;
+typedef int8_t      i8;
 typedef uint8_t     u8;
 typedef int16_t     i16;
 typedef uint16_t    u16;
@@ -68,81 +69,171 @@ LRESULT CALLBACK WndProc(HWND hwnd,
   
   switch(message)
   {
+    
+    //- nb: paint
     case WM_PAINT:
-    //ValidateRect(hwnd, NULL);
-    PAINTSTRUCT ps;
-    BeginPaint(hwnd, &ps);
-    EndPaint(hwnd, &ps);
+    {
+      //ValidateRect(hwnd, NULL);
+      PAINTSTRUCT ps;
+      BeginPaint(hwnd, &ps);
+      EndPaint(hwnd, &ps);
+    }
     break;
     
+    //- nb: key down
     case WM_KEYDOWN:
-    if(wParam == VK_ESCAPE)
+    {
+      if(wParam == VK_ESCAPE)
+      {
+        PostQuitMessage(0);
+      }
+      else if(wParam == VK_SPACE)
+      {
+        test_mode = !test_mode;
+      }
+      else if(wParam == VK_RIGHT)
+      {
+        gal_image_next();
+      }
+      else if(wParam == VK_LEFT)
+      {
+        gal_image_previous();
+      }
+      else if(wParam == 'R')
+      {
+        gal_reset();
+      }
+    }
+    break;
+    
+    //- nb: left mouse button down
+    local_persist b32 is_panning = 0;
+    local_persist iVec2 pan_pos = {0};
+    case WM_LBUTTONDOWN:
+    {
+      pan_pos = (iVec2) 
+      {
+        GET_X_LPARAM(lParam), 
+        GET_Y_LPARAM(lParam)
+      };
+      is_panning = 1;
+      SetCapture(hwnd);
+    }
+    break;
+    
+    //- nb: left mouse button up
+    case WM_LBUTTONUP:
+    {
+      is_panning = 0;
+      ReleaseCapture();
+    }
+    break;
+    
+    //- nb: mouse wheel
+    case WM_MOUSEWHEEL:
+    {
+      i16 delta = GET_WHEEL_DELTA_WPARAM(wParam);
+      POINT mouse_pt;
+      GetCursorPos(&mouse_pt);
+      ScreenToClient(hwnd, &mouse_pt);
+      iVec2 pos = 
+      {
+        mouse_pt.x,
+        mouse_pt.y
+      };
+      gal_zoom(delta, pos);
+    }
+    break;
+    
+    //- nb: mouse move
+    case WM_MOUSEMOVE:
+    {
+      if (is_panning)
+      {
+        iVec2 current_pos =
+        {
+          GET_X_LPARAM(lParam),
+          GET_Y_LPARAM(lParam)
+        };
+        
+        iVec2 delta = 
+        {
+          current_pos.x - pan_pos.x,
+          current_pos.y - pan_pos.y
+        };
+        
+        gal_state->offset.x += (f32)delta.x;
+        gal_state->offset.y += (f32)delta.y;
+        
+        pan_pos = current_pos;
+      }
+    }
+    break;
+    
+    //- nb: resize
+    case WM_SIZE:
+    {
+      if(wParam == SIZE_MINIMIZED)
+      {
+        if(!minimized)
+        {
+          minimized = 1;
+          in_suspend = 1;
+        }
+      }
+      else if(minimized)
+      {
+        minimized = 0;
+        in_suspend = 0;
+      }
+      else if(!in_sizemove)
+      {
+        r_window_size_changed(LOWORD(lParam), HIWORD(lParam));
+      }
+    }
+    break;
+    
+    //- nb: sizemove 
+    case WM_ENTERSIZEMOVE:
+    {
+      in_sizemove = 1;
+    }
+    break;
+    
+    //-
+    case WM_EXITSIZEMOVE:
+    {
+      in_sizemove = 0;
+      RECT rc;
+      GetClientRect(hwnd, &rc);
+      r_window_size_changed(rc.right - rc.left, rc.bottom - rc.top);
+    }
+    break;
+    
+    //- nb: suspend
+    case WM_POWERBROADCAST:
+    {
+      switch(wParam)
+      {
+        case PBT_APMQUERYSUSPEND:
+        in_suspend = 1;
+        return TRUE;
+        
+        case PBT_APMRESUMESUSPEND:
+        if(!minimized)
+        {
+          in_suspend = 0;
+        }
+        return TRUE;
+      }
+    }
+    break;
+    
+    //- nb: destroy
+    case WM_DESTROY:
     {
       PostQuitMessage(0);
     }
-    else if(wParam == VK_SPACE)
-    {
-      test_mode = !test_mode;
-    }
-    else if(wParam == VK_RIGHT)
-    {
-      gal_next_picture();
-    }
-    else if(wParam == VK_LEFT)
-    {
-      gal_previous_picture();
-    }
-    break;
-    
-    case WM_SIZE:
-    if(wParam == SIZE_MINIMIZED)
-    {
-      if(!minimized)
-      {
-        minimized = 1;
-        in_suspend = 1;
-      }
-    }
-    else if(minimized)
-    {
-      minimized = 0;
-      in_suspend = 0;
-    }
-    else if(!in_sizemove)
-    {
-      r_window_size_changed(LOWORD(lParam), HIWORD(lParam));
-    }
-    break;
-    
-    case WM_ENTERSIZEMOVE:
-    in_sizemove = 1;
-    break;
-    
-    case WM_EXITSIZEMOVE:
-    in_sizemove = 0;
-    RECT rc;
-    GetClientRect(hwnd, &rc);
-    r_window_size_changed(rc.right - rc.left, rc.bottom - rc.top);
-    break;
-    
-    case WM_POWERBROADCAST:
-    switch(wParam)
-    {
-      case PBT_APMQUERYSUSPEND:
-      in_suspend = 1;
-      return TRUE;
-      
-      case PBT_APMRESUMESUSPEND:
-      if(!minimized)
-      {
-        in_suspend = 0;
-      }
-      return TRUE;
-    }
-    break;
-    
-    case WM_DESTROY:
-    PostQuitMessage(0);
     break;
     
     default:
@@ -178,6 +269,9 @@ int WINAPI wWinMain(HINSTANCE hInstance,
     
     RegisterClassEx(&wc);
     
+    //SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    //SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_SYSTEM_AWARE);
+    
     //- nb: window creation
     HWND hwnd = CreateWindowEx(WS_EX_NOREDIRECTIONBITMAP, // fix ugly resizing
                                class_name,
@@ -203,31 +297,10 @@ int WINAPI wWinMain(HINSTANCE hInstance,
   }
   ////////////////////////////////
   
-  
-  R_Handle texture = gal_load_image_from_file(gal_state->arena, L"1765512107513893.png");
-#if 0  
-  R_Handle baked_texture = f_bake_string(String("Watch Pins"));
-  
-  //- nb: Magenta texture
-  unsigned char data[] = {
-    0x00, 0x00, 0x00, 0xff,
-    0xff, 0x00, 0xff, 0xff,
-    0xff, 0x00, 0xff, 0xff,
-    0x00, 0x00, 0x00, 0xff
-  };
-  R_Handle magenta_texture = r_tex2d_alloc(r_state->arena, 2, 2, data);
-  InstanceData idata = 
-  {
-    {0, 0},
-    {100, 100},
-    R_UV_FULL,
-    {0xffffffff},
-  };
-#endif
+  GAL_Image *img = gal_image_from_file(gal_state->arena, String("1765512107513893.png"));
+  gal_image_set(img);
   
   String8List list = gal_get_images_in_directory(gal_state->arena);
-  
-  
   String8Node *node = list.first;
   ////////////////////////////////
   //- nb: message loop
@@ -245,10 +318,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       r_clear(colors);
       ////////////////////////////////
       
-      r_draw_texture_centered(texture);
-#if 0      
-      r_draw_texture(baked_texture, 0, 200);
-#endif
+      gal_draw();
       
       //- nb: draw strings of images in folder
       {
@@ -285,11 +355,6 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       WaitMessage();
     }
   }
-  r_tex2d_release(texture);
-#if 0
-  r_tex2d_release(baked_texture);
-  r_tex2d_release(magenta_texture);
-#endif
   gal_destroy();
   f_destroy();
   r_destroy();
