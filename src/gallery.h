@@ -51,17 +51,23 @@ struct GAL_State
   GAL_Image          *current_image;
   u32                cursor;
   
-  Vec2               offset;
+  Vec2               current_offset;
+  Vec2               target_offset;
   f32                scale;
-  Vec2               scaled_size;
   
-  b32                is_moving;
+  iVec2              original_size;
+  Vec2               current_size;
+  Vec2               target_size;
+  //Vec2               scaled_size;
+  
+  b32                is_animating;
   ////////////////////////////////
 };
 
 internal void gal_init();
 internal void gal_destroy();
 internal void gal_draw();
+internal void gal_animate();
 internal void gal_reset();
 
 internal String8List gal_get_images_in_directory(Arena *arena);

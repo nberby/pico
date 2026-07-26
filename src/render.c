@@ -130,17 +130,33 @@ r_create_device_resources()
                                  feature_levels, ARRAYSIZE(feature_levels),
                                  D3D11_SDK_VERSION,
                                  &r_state->base_device, 0, &r_state->base_context);
+  
 #ifdef _DEBUG
   // nb: enable debug break-on-error
-  ID3D11InfoQueue *info = 0;
-  hr = r_state->base_device->lpVtbl->QueryInterface(r_state->base_device, &IID_ID3D11InfoQueue, (void **)(&info));
-  if(SUCCEEDED(hr))
   {
-    hr = info->lpVtbl->SetBreakOnSeverity(info, D3D11_MESSAGE_SEVERITY_CORRUPTION, TRUE);
-    hr = info->lpVtbl->SetBreakOnSeverity(info, D3D11_MESSAGE_SEVERITY_ERROR, TRUE);
-    info->lpVtbl->Release(info);
+    ID3D11InfoQueue *info = 0;
+    hr = r_state->base_device->lpVtbl->QueryInterface(r_state->base_device, &IID_ID3D11InfoQueue, (void **)(&info));
+    if(SUCCEEDED(hr))
+    {
+      hr = info->lpVtbl->SetBreakOnSeverity(info, D3D11_MESSAGE_SEVERITY_CORRUPTION, TRUE);
+      hr = info->lpVtbl->SetBreakOnSeverity(info, D3D11_MESSAGE_SEVERITY_ERROR, TRUE);
+      info->lpVtbl->Release(info);
+    }
+  }
+#if 0
+  {
+    IDXGIInfoQueue *info = 0;
+    hr = r_state->base_device->lpVtbl->QueryInterface(r_state->base_device, &IID_IDXGIInfoQueue, (void **)(&info));
+    if(SUCCEEDED(hr))
+    {
+      IDXGIInfoQueue_SetBreakOnSeverity(info, DXGI_DEBUG_ALL, DXGI_INFO_QUEUE_MESSAGE_SEVERITY_CORRUPTION, TRUE);
+      IDXGIInfoQueue_SetBreakOnSeverity(info, DXGI_DEBUG_ALL, DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, TRUE);
+      info->lpVtbl->Release(info);
+    }
   }
 #endif
+#endif
+  
   // nb: get main device
   r_state->base_device->lpVtbl->QueryInterface(r_state->base_device, &IID_ID3D11Device1, (void**)(&r_state->device));
   r_state->base_context->lpVtbl->QueryInterface(r_state->base_context, &IID_ID3D11DeviceContext1, (void**)(&r_state->context));
@@ -366,7 +382,8 @@ r_create_window_size_dependent_resources()
   SAFE_RELEASE(r_state->framebuffer);
   
   r_state->context->lpVtbl->Flush(r_state->context);
-  // if swapchain is already created, resize it
+  
+  // nb: if swapchain is already created, resize it
   if(r_state->swapchain)
   {
     HRESULT hr = r_state->swapchain->lpVtbl->ResizeBuffers(r_state->swapchain,
@@ -375,7 +392,7 @@ r_create_window_size_dependent_resources()
                                                            r_state->height,
                                                            DXGI_FORMAT_UNKNOWN,
                                                            DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING);
-    // if device gets lost somehow (driver crash?)
+    // nb: if device gets lost somehow (driver crash?)
     if(hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET)
     {
 #ifdef _DEBUG
@@ -384,9 +401,10 @@ r_create_window_size_dependent_resources()
       sprintf_s(buff, sizeof(buff), "r_create_window_size_dependent_resources(): Device Lost on ResizeBuffers: Reason code 0x%08X\n", reason);
       OutputDebugString(buff);
 #endif
-      // If the device was removed for any reason, a new device and swap chain will need to be created
+      
+      // nb: if the device was removed for any reason, a new device and swap chain will need to be created.
+      // r_handle_device_lost() will re-enter the function and properly set up the new device.
       r_handle_device_lost();
-      // Exit for now. HandleDeviceLost() will re-enter this function and properly set up the new device
       return;
     }
     Assert(SUCCEEDED(hr));
@@ -420,7 +438,7 @@ r_create_window_size_dependent_resources()
                                                                        &r_state->swapchain);
     Assert(SUCCEEDED(hr)); 
     
-    // his program does not support exclusive fullscreen, has no fullscreen descriptor. Prevent DXGI from responding to ALT+ENTER keybind
+    // this program does not support exclusive fullscreen, has no fullscreen descriptor. Prevent DXGI from responding to ALT+ENTER keybind
     r_state->dxgi_factory->lpVtbl->MakeWindowAssociation(r_state->dxgi_factory, r_state->hwnd, DXGI_MWA_NO_ALT_ENTER);
   }
   
@@ -553,7 +571,6 @@ r_set_transform(f32 x, f32 y, f32 scale_x, f32 scale_y)
     
     TransformBuffer transform = {r_state->final_transform};
     
-    // TODO(nb): UpdateSubresource?
 #if 1    
     D3D11_MAPPED_SUBRESOURCE mapped;
     {
@@ -563,6 +580,7 @@ r_set_transform(f32 x, f32 y, f32 scale_x, f32 scale_y)
     }
 #endif
     
+    // TODO(nb): UpdateSubresource?
 #if 0    
     r_state->context->lpVtbl->UpdateSubresource(r_state->context, 
                                                 (ID3D11Resource*)r_state->constant_buffers[0], 

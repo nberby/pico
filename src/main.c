@@ -162,8 +162,11 @@ LRESULT CALLBACK WndProc(HWND hwnd,
           current_pos.y - pan_pos.y
         };
         
-        gal_state->offset.x += (f32)delta.x;
-        gal_state->offset.y += (f32)delta.y;
+        gal_state->current_offset.x += (f32)delta.x;
+        gal_state->current_offset.y += (f32)delta.y;
+        gal_state->target_offset.x += (f32)delta.x;
+        gal_state->target_offset.y += (f32)delta.y;
+        
         
         pan_pos = current_pos;
       }
@@ -298,6 +301,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
   ////////////////////////////////
   
   GAL_Image *img = gal_image_from_file(gal_state->arena, String("1765512107513893.png"));
+  
   gal_image_set(img);
   
   String8List list = gal_get_images_in_directory(gal_state->arena);
@@ -314,10 +318,12 @@ int WINAPI wWinMain(HINSTANCE hInstance,
     }else
     {
       ////////////////////////////////
-      float colors[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+      float colors[4] = {0.078f, 0.078f, 0.078f, 1.0f};
+      //float colors[4] = {0.13f, 0.13f, 0.13f, 1.0f};
       r_clear(colors);
       ////////////////////////////////
       
+      gal_animate(0.016);
       gal_draw();
       
       //- nb: draw strings of images in folder
@@ -352,7 +358,10 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       f_frame();
       ////////////////////////////////
       
-      WaitMessage();
+      if(!gal_state->is_animating)
+      {
+        WaitMessage();
+      }
     }
   }
   gal_destroy();

@@ -39,8 +39,8 @@ gal_draw()
     R_Tex2D *tex2d = r_tex2d_from_handle(gal_state->current_image->handle);
     InstanceData instance_data = 
     {
-      {gal_state->offset.x, gal_state->offset.y}, 
-      {gal_state->scaled_size.x, gal_state->scaled_size.y}, 
+      {gal_state->current_offset.x, gal_state->current_offset.y}, 
+      {gal_state->current_size.x, gal_state->current_size.y}, 
       R_UV_FULL,
       {0xffffffff}
     };
@@ -57,27 +57,60 @@ gal_draw()
 }
 
 internal void
+gal_animate(double dt)
+{
+  // 1. Clamp dt to prevent massive jumps after window freezes/drags
+  if (dt > 0.1f) 
+  {
+    dt = 0.1f;
+  }
+  
+  
+  // 2. Exponential decay factor (15.0f gives a responsive, smooth feel)
+  f32 decay_rate = 3.0f;
+  f32 blend = 1.0f - expf(-decay_rate * dt);
+  
+  // 3. Interpolate current size towards target size
+  gal_state->current_size.x += (gal_state->target_size.x - gal_state->current_size.x) * blend;
+  gal_state->current_size.y += (gal_state->target_size.y - gal_state->current_size.y) * blend;
+  
+  // 2. Interpolate Offset synchronously
+  gal_state->current_offset.x += (gal_state->target_offset.x - gal_state->current_offset.x) * blend;
+  gal_state->current_offset.y += (gal_state->target_offset.y - gal_state->current_offset.y) * blend;
+  
+  // 3. Settling check
+  f32 diff_size_x   = fabsf(gal_state->target_size.x   - gal_state->current_size.x);
+  f32 diff_offset_x = fabsf(gal_state->target_offset.x - gal_state->current_offset.x);
+  
+  if (diff_size_x < 0.01f && diff_offset_x < 0.01f)
+  {
+    // Snap to exact final targets and sleep
+    gal_state->current_size   = gal_state->target_size;
+    gal_state->current_offset = gal_state->target_offset;
+    
+    gal_state->is_animating = 0;
+  }
+}
+
+internal void
 gal_reset()
 {
   
   // TODO(nb): re-center on window size change
-#if 0  
-  if(!gal_state->current_image || gal_state->is_moving)
-  {
-    return;
-  }
-#endif
   
   const iVec2 win_size = (iVec2){r_state->width, r_state->height};
   const iVec2 img_size = gal_image_get_size(gal_state->current_image);
+  
   f32 scale_factor = Min(((f32)win_size.x / (f32)img_size.x), ((f32)win_size.y / (f32)img_size.y));
   
   if (win_size.x == 0 || win_size.y == 0 || img_size.x == 0 || img_size.y == 0)
   {
     
     //- nb: safety
-    gal_state->scaled_size = vec2_zero();
-    gal_state->offset      = vec2_zero();
+    gal_state->current_offset  = vec2_zero();
+    gal_state->target_offset   = vec2_zero();
+    gal_state->target_size     = vec2_zero();
+    gal_state->current_size    = (Vec2){gal_state->original_size.x, gal_state->original_size.y};
     return;
   }
   
@@ -85,22 +118,24 @@ gal_reset()
   {
     
     //- nb: too big, scale down to fit window aspect-ratio
-    gal_state->scaled_size.x = (f32)img_size.x * scale_factor;
-    gal_state->scaled_size.y = (f32)img_size.y * scale_factor;
+    gal_state->target_size.x = (f32)img_size.x * scale_factor;
+    gal_state->target_size.y = (f32)img_size.y * scale_factor;
   }
   else
   {
     
     //- nb: dont scale, display at native 1:1 pixel size
     scale_factor = 1.0f;
-    gal_state->scaled_size.x = (f32)img_size.x;
-    gal_state->scaled_size.y = (f32)img_size.y;
+    gal_state->target_size.x = (f32)img_size.x;
+    gal_state->target_size.y = (f32)img_size.y;
   }
   
   //- nb: center the image in the window (floored to avoid sub-pixel blurring)
-  gal_state->offset.x = floorf((win_size.x  - gal_state->scaled_size.x) * 0.5f);
-  gal_state->offset.y = floorf((win_size.y  - gal_state->scaled_size.y) * 0.5f);
+  gal_state->target_offset.y = floorf((win_size.y  - gal_state->target_size.y) * 0.5f);
+  gal_state->target_offset.x = floorf((win_size.x  - gal_state->target_size.x) * 0.5f);
+  //gal_state->current_size = gal_state->target_size;
   gal_state->scale = scale_factor;
+  gal_state->is_animating = 1;
 }
 
 internal String8List
@@ -151,7 +186,7 @@ gal_get_images_in_directory(Arena *arena)
 internal GAL_Image *
 gal_image_from_file(Arena *arena, String8 filename)
 {
-  GAL_Image *img  = arena_push_zero(arena, sizeof(GAL_Image));
+  GAL_Image *img = arena_push_zero(arena, sizeof(GAL_Image));
   {
     img->filename = filename;
     img->is_loaded = 1;
@@ -232,6 +267,8 @@ gal_image_set(GAL_Image *img)
     return;
   }
   gal_state->current_image = img;
+  const iVec2 img_size = gal_image_get_size(img);
+  gal_state->original_size = img_size;
   gal_reset();
   OutputDebugString("Image set: ");
   OutputDebugString(img->filename.str);
@@ -264,26 +301,30 @@ gal_zoom(i16 delta, iVec2 mouse_pos)
     return;
   }
   
-  if (gal_state->scaled_size.x <= 0.0f || gal_state->scaled_size.y <= 0.0f) 
+  if (gal_state->current_size.x <= 0.0f || gal_state->current_size.y <= 0.0f) 
   {
     return;
   }
   
   // nb: find normalized image coordinates under the cursor
-  f32 u = (mouse_pos.x - gal_state->offset.x) / gal_state->scaled_size.x;
-  f32 v = (mouse_pos.y - gal_state->offset.y) / gal_state->scaled_size.y;
+  f32 u = (mouse_pos.x - gal_state->target_offset.x) / gal_state->target_size.x;
+  f32 v = (mouse_pos.y - gal_state->target_offset.y) / gal_state->target_size.y;
   
   // nb: get zoom factor
   const f32 zoom_step = 1.30f;
   f32 zoom_factor = (delta > 0) ? zoom_step : (1.0f / zoom_step);
   
-  Vec2 new_scaled_size;
-  new_scaled_size.x = gal_state->scaled_size.x * zoom_factor;
-  new_scaled_size.y = gal_state->scaled_size.y * zoom_factor;
+  Vec2 new_target_size;
+  new_target_size.x = gal_state->target_size.x * zoom_factor;
+  new_target_size.y = gal_state->target_size.y * zoom_factor;
   
   // nb: re-anchor offset
-  gal_state->offset.x = mouse_pos.x - (u * new_scaled_size.x);
-  gal_state->offset.y = mouse_pos.y - (v * new_scaled_size.y);
+  Vec2 new_target_offset;
+  new_target_offset.x = mouse_pos.x - (u * new_target_size.x);
+  new_target_offset.y = mouse_pos.y - (v * new_target_size.y);
   
-  gal_state->scaled_size = new_scaled_size;
+  gal_state->target_size = new_target_size;
+  gal_state->target_offset = new_target_offset;
+  
+  gal_state->is_animating = 1;
 }
