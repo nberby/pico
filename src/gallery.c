@@ -74,20 +74,24 @@ gal_animate(double dt)
   */
   f32 decay_rate = 15.0f;
   f32 blend = 1.0f -expf(-decay_rate * (float)dt);
-  
+
+
   // nb: error vectors
   Vec2 size_err   = vec2_sub(gal_state->target_size,   gal_state->current_size);
   Vec2 offset_err = vec2_sub(gal_state->target_offset, gal_state->current_offset);
   
+  // TODO(nb): these get stuck on high zoom levels due to some float math issues,
+  // resulting in is_animating not getting toggled off
+
   // nb: step vectors forward
   gal_state->current_size   = vec2_add(gal_state->current_size,   vec2_scale(size_err, blend));
   gal_state->current_offset = vec2_add(gal_state->current_offset, vec2_scale(offset_err, blend));
-  
+
   // nb: settling check
   f32 size_dist_sq   = vec2_dot(size_err, size_err);
   f32 offset_dist_sq = vec2_dot(offset_err, offset_err);
   
-  if (size_dist_sq < 0.0001f && offset_dist_sq < 0.0001f)
+  if(size_dist_sq < 0.01f && offset_dist_sq < 0.01f)
   {
     gal_state->current_size   = gal_state->target_size;
     gal_state->current_offset = gal_state->target_offset;
