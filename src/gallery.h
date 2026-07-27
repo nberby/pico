@@ -10,6 +10,7 @@ struct GAL_Image
 {
   String8           filename;
   R_Handle          texture;
+  Vec2              size;
 };
 
 typedef struct GAL_State GAL_State;
@@ -24,10 +25,6 @@ struct GAL_State
   u32                image_count;
   u32                image_idx;
   
-  // TODO(nb): remove this
-  GAL_Image          *current_image;
-  
-  Vec2               original_size;
   Vec2               current_offset;
   Vec2               current_size;
   
@@ -48,12 +45,14 @@ internal void gal_reset();
 
 internal String8List gal_get_images_in_directory(Arena *arena);
 
+// TODO(nb): rework these two
 internal GAL_Image *gal_image_from_file(Arena *arena, String8 filename);
 internal R_Handle gal_image_from_file_raw(Arena *arena, String8 filename);
 
 // nb: sets the active image 
-internal void gal_image_set(GAL_Image *image);
+internal void gal_image_set(u32 idx);
 internal iVec2 gal_image_get_size(GAL_Image *image);
+internal GAL_Image *gal_get_current_image();
 internal void gal_image_next();
 internal void gal_image_previous();
 

@@ -119,7 +119,7 @@ LRESULT CALLBACK WndProc(HWND hwnd,
       {
         gal_image_previous();
       }
-      else if(wParam == VK_NEXT)
+      else if(wParam == VK_PRIOR)
       {
         POINT mouse_pt;
         GetCursorPos(&mouse_pt);
@@ -131,7 +131,7 @@ LRESULT CALLBACK WndProc(HWND hwnd,
         };
         gal_zoom(1, pos);
       }
-      else if(wParam == VK_PRIOR)
+      else if(wParam == VK_NEXT)
       {
         POINT mouse_pt;
         GetCursorPos(&mouse_pt);
@@ -386,7 +386,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
   
   String8List list = gal_get_images_in_directory(gal_state->arena);
   String8Node *node = list.first;
-  gal_image_set(gal_state->images[0]);
+  gal_image_set(0);
   
   //- nb: message loop
   MSG msg = {0};

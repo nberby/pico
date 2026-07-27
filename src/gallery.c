@@ -38,11 +38,11 @@ gal_destroy()
 internal void
 gal_draw()
 {
-  if(gal_state->current_image)
+  GAL_Image *img = gal_get_current_image();
+  if(img)
   {
-    
     //- nb: draw the image centered
-    R_Tex2D *tex2d = r_tex2d_from_handle(gal_state->current_image->texture);
+    R_Tex2D *tex2d = r_tex2d_from_handle(img->texture);
     InstanceData instance_data = 
     {
       {gal_state->current_offset.x, gal_state->current_offset.y}, 
@@ -52,7 +52,7 @@ gal_draw()
     };
     
     // TODO(nb): linear sampler
-    r_submit_batch(&instance_data, 1, gal_state->current_image->texture);
+    r_submit_batch(&instance_data, 1, img->texture);
 #if 0    
     // constant buffer approach, probably way less efficient
     r_set_transform(gal_state->offset.x, gal_state->offset.y, gal_state->scale, gal_state->scale);
@@ -101,14 +101,15 @@ gal_animate(double dt)
 internal void
 gal_reset()
 {
-  if(!gal_state->current_image)
+  GAL_Image *img = gal_get_current_image();
+  if(!img)
   {
     return;
   }
   // TODO(nb): re-center on window size change
   
   const iVec2 win_size = (iVec2){r_state->width, r_state->height};
-  const iVec2 img_size = gal_image_get_size(gal_state->current_image);
+  const iVec2 img_size = (iVec2){(u32)img->size.x, (u32)img->size.y};
   
   f32 scale_factor = Min(((f32)win_size.x / (f32)img_size.x), ((f32)win_size.y / (f32)img_size.y));
   if (win_size.x == 0 || win_size.y == 0 || img_size.x == 0 || img_size.y == 0)
@@ -118,7 +119,6 @@ gal_reset()
     gal_state->current_offset  = vec2_zero();
     gal_state->target_offset   = vec2_zero();
     gal_state->target_size     = vec2_zero();
-    gal_state->current_size    = (Vec2){gal_state->original_size.x, gal_state->original_size.y};
     return;
   }
   
@@ -215,6 +215,8 @@ gal_image_from_file(Arena *arena, String8 filename)
     //img->is_loaded = 1;
   }
   img->texture = gal_image_from_file_raw(arena, filename);
+  R_Tex2D *tex2d = r_tex2d_from_handle(img->texture);
+  img->size = (Vec2){(f32)tex2d->width, (f32)tex2d->height};
   return img;
 }
 
@@ -283,13 +285,14 @@ gal_image_from_file_raw(Arena *arena, String8 filename)
 }
 
 internal void
-gal_image_set(GAL_Image *img)
+gal_image_set(u32 idx)
 {
-  if(!img)
+  if(idx > gal_state->image_count -1)
   {
     return;
   }
-  gal_state->current_image = img;
+  
+  gal_state->image_idx = idx;
   gal_reset();
 }
 
@@ -298,6 +301,16 @@ gal_image_get_size(GAL_Image *img)
 {
   R_Tex2D *tex2d = r_tex2d_from_handle(img->texture);
   return (iVec2){tex2d->width, tex2d->height};
+}
+
+internal GAL_Image *
+gal_get_current_image()
+{
+  if(gal_state->images)
+  {
+    return gal_state->images[gal_state->image_idx];
+  }
+  return NULL;
 }
 
 internal void
@@ -311,7 +324,7 @@ gal_image_next()
   else
   {
     gal_state->image_idx += 1;
-    gal_image_set(gal_state->images[gal_state->image_idx]);
+    gal_image_set(gal_state->image_idx);
   }
 }
 
@@ -326,14 +339,14 @@ gal_image_previous()
   else
   {
     gal_state->image_idx -= 1;
-    gal_image_set(gal_state->images[gal_state->image_idx]);
+    gal_image_set(gal_state->image_idx);
   }
 }
 
 internal void
 gal_zoom(i16 delta, iVec2 mouse_pos)
 {
-  if (!gal_state->current_image) 
+  if (!gal_get_current_image()) 
   {
     return;
   }
