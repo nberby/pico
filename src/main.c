@@ -119,6 +119,30 @@ LRESULT CALLBACK WndProc(HWND hwnd,
       {
         gal_image_previous();
       }
+      else if(wParam == VK_NEXT)
+      {
+        POINT mouse_pt;
+        GetCursorPos(&mouse_pt);
+        ScreenToClient(hwnd, &mouse_pt);
+        iVec2 pos = 
+        {
+          mouse_pt.x,
+          mouse_pt.y
+        };
+        gal_zoom(1, pos);
+      }
+      else if(wParam == VK_PRIOR)
+      {
+        POINT mouse_pt;
+        GetCursorPos(&mouse_pt);
+        ScreenToClient(hwnd, &mouse_pt);
+        iVec2 pos = 
+        {
+          mouse_pt.x,
+          mouse_pt.y
+        };
+        gal_zoom(-1, pos);
+      }
       else if(wParam == 'R')
       {
         gal_reset();
@@ -345,11 +369,25 @@ int WINAPI wWinMain(HINSTANCE hInstance,
   }
   ////////////////////////////////
   
+  
+  //- nb: Timing/performance info
+  LARGE_INTEGER p_frequency;
+  LARGE_INTEGER p_frame_start;
+  LARGE_INTEGER p_frame_end;
+  f64           p_delta = 0.0f;
+  
+  QueryPerformanceFrequency(&p_frequency);
+  QueryPerformanceCounter(&p_frame_start);
+  
+  f64 fps_counter_timer = 0.0;
+  i32 fps_frame_count   = 0;
+  f64 current_fps       = 0.0;
+  ////////////////////////////////
+  
   String8List list = gal_get_images_in_directory(gal_state->arena);
   String8Node *node = list.first;
   gal_image_set(gal_state->images[0]);
   
-  ////////////////////////////////
   //- nb: message loop
   MSG msg = {0};
   while(msg.message != WM_QUIT)
@@ -358,15 +396,19 @@ int WINAPI wWinMain(HINSTANCE hInstance,
     {
       TranslateMessage(&msg);
       DispatchMessage(&msg);
-    }else
+    }
+    else
     {
+      
+      QueryPerformanceCounter(&p_frame_start);
+      
       ////////////////////////////////
+      //- nb: clear screen
       float colors[4] = {0.078f, 0.078f, 0.078f, 1.0f};
-      //float colors[4] = {0.13f, 0.13f, 0.13f, 1.0f};
       r_clear(colors);
       ////////////////////////////////
       
-      gal_animate(0.016);
+      gal_animate(p_delta);
       gal_draw();
       
       if(list.count == 0)
@@ -374,27 +416,20 @@ int WINAPI wWinMain(HINSTANCE hInstance,
         f_draw_string(String("No images found in directory"), 0, 0, 0xffffffff);
       }
       
-      
-      
+      //- nb: Debug/test mode
       if(test_mode)
       {
-        if(gal_state->is_animating)
-        {
-          f_draw_string(String("Animating"), 400, 200, 0xffffff00);
-        }
         
         //- nb: draw arenas
         {
           f32 y = 20.0f;
           f32 line_height = 20.0f;
           u32 text_color = 0xffffffff;
-          
           debug_draw_arena_stat(r_state->arena,        "r_state->arena",        0, y, text_color); y += line_height;
           debug_draw_arena_stat(f_state->arena,        "f_state->arena",        0, y, text_color); y += line_height;
           debug_draw_arena_stat(f_state->frame_arena,  "f_state->frame_arena",  0, y, text_color); y += line_height;
           debug_draw_arena_stat(gal_state->arena,      "gal_state->arena",      0, y, text_color); y += line_height;
         }
-        
         
         //- nb: draw strings of images in folder
         {
@@ -415,6 +450,23 @@ int WINAPI wWinMain(HINSTANCE hInstance,
           r_draw_texture(atlas->texture, 400 + idx * F_ATLAS_SIZE, 400);
           atlas = atlas->next;
         }
+        
+        //- nb: draw frame time
+        // TODO(nb): sample fps instead
+        {
+          if(gal_state->is_animating)
+          {
+            f_draw_string(String("Animating"), 700, 40, 0xff0000FF);
+          }
+          
+          char buff[128];
+          u32 len = sprintf_s(buff, 128, "frame time: %f", p_delta);
+          f_draw_string(((String8){buff, len}), 700, 60, 0xffffffff);
+          
+          len = sprintf_s(buff, 128, "fps: %.3f", current_fps);
+          f_draw_string(((String8){buff, len}), 700, 80, 0xffffffff);
+        }
+        
       }
       
       ////////////////////////////////
@@ -422,9 +474,31 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       f_frame();
       ////////////////////////////////
       
+      //- nb: calculate frame time
       if(!gal_state->is_animating)
       {
         WaitMessage();
+        QueryPerformanceCounter(&p_frame_start);
+        fps_frame_count   = 0;
+        fps_counter_timer = 0.0;
+      }
+      QueryPerformanceCounter(&p_frame_end);
+      p_delta = (f64)(p_frame_end.QuadPart - p_frame_start.QuadPart) / (f64)p_frequency.QuadPart;
+      p_frame_start = p_frame_end;
+      if(p_delta > 0.1)
+      {
+        p_delta = 1.0 / 60.0;
+      }
+      if(gal_state->is_animating)
+      {
+        fps_frame_count++;
+        fps_counter_timer += p_delta;
+        if(fps_counter_timer >= 0.1)
+        {
+          current_fps = (f64)fps_frame_count / fps_counter_timer;
+          fps_frame_count   = 0;
+          fps_counter_timer = 0.0;
+        }
       }
     }
   }

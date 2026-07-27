@@ -65,12 +65,14 @@ gal_draw()
 internal void
 gal_animate(double dt)
 {
+  // NOTE(nb): This is set in main loop instead.
+  /*
   if (dt > 0.1f) 
   {
     dt = 0.1f;
   }
-  
-  f32 decay_rate = 3.0f;
+  */
+  f32 decay_rate = 15.0f;
   f32 blend = 1.0f - expf(-decay_rate * dt);
   
   // nb: error vectors
