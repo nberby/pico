@@ -70,7 +70,7 @@ internal UnicodeDecode utf8_decode(u8 *ptr, u64 max_bytes);
 internal String32 str32_from_8(Arena *arena, String8 str8);
 internal String16 str16_from_8(Arena *arena, String8 str8);
 internal String8 str8_from_16(Arena *arena, String16 str16);
-internal String8 str8_from_16_cstr(Arena *arena, u16 *str16, u32 size);
+internal String8 str8_from_16_cstr(Arena *arena, u16 *str16, u64 size);
 
 ////////////////////////////////
 //~ nb: String filtering functions

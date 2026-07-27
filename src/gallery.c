@@ -73,7 +73,7 @@ gal_animate(double dt)
   }
   */
   f32 decay_rate = 15.0f;
-  f32 blend = 1.0f - expf(-decay_rate * dt);
+  f32 blend = 1.0f -expf(-decay_rate * (float)dt);
   
   // nb: error vectors
   Vec2 size_err   = vec2_sub(gal_state->target_size,   gal_state->current_size);
@@ -171,7 +171,7 @@ gal_get_images_in_directory(Arena *arena)
     {
       continue;
     }
-    u32 len = wcslen(find_data.cFileName);
+    u64 len = wcslen(find_data.cFileName);
     String8 string8 = str8_from_16_cstr(arena, find_data.cFileName, len);
     
     //- nb: filter images
@@ -190,7 +190,7 @@ gal_get_images_in_directory(Arena *arena)
   //- nb: load images
   // TODO(nb): dont load every image, load adjacent images only
   gal_state->images = arena_push(gal_state->arena, sizeof(GAL_Image*) * result.count);
-  gal_state->image_count = result.count;
+  gal_state->image_count = (u32)result.count;
   
   // Populate images
   u32 image_idx = 0;

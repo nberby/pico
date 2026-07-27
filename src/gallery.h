@@ -27,7 +27,7 @@ struct GAL_State
   // TODO(nb): remove this
   GAL_Image          *current_image;
   
-  iVec2              original_size;
+  Vec2               original_size;
   Vec2               current_offset;
   Vec2               current_size;
   

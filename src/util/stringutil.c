@@ -123,14 +123,14 @@ str8_from_16(Arena *arena, String16 str16)
   result.str = arena_push(arena, needed_bytes + 1);
   result.size = (u64)needed_bytes;
   
-  WideCharToMultiByte(CP_UTF8, 0, str16.str, str16.size, result.str, needed_bytes, NULL, NULL);
+  WideCharToMultiByte(CP_UTF8, 0, str16.str, (u32)str16.size, result.str, needed_bytes, NULL, NULL);
   result.str[needed_bytes] = '\0';
   
   return result;
 }
 
 internal String8
-str8_from_16_cstr(Arena *arena, u16 *str16, u32 size)
+str8_from_16_cstr(Arena *arena, u16 *str16, u64 size)
 {
   return str8_from_16(arena, (String16){str16, size});
 }
@@ -179,12 +179,6 @@ str8_ends_with(String8 str, String8 suffix, b32 ignore_case)
   return str8_match(str, suffix, ignore_case);
 }
 
-internal b32 
-str8_contains(String8 str1, String8 str2, b32 case_insensitive)
-{
-  // TODO(nb): 
-}
-
 internal b32
 char_is_upper(u8 c)
 {
@@ -208,7 +202,7 @@ char_to_upper(u8 c)
 {
   if(char_is_lower(c))
   {
-    c += ('A' - 'a');
+    c += (u8)('A' - 'a');
   }
   return c;
 }
@@ -218,7 +212,7 @@ char_to_lower(u8 c)
 {
   if(char_is_upper(c))
   {
-    c += ('a' - 'A');
+    c += (u8)('a' - 'A');
   }
   return c;
 }

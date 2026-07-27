@@ -20,7 +20,7 @@ f_draw_string(String8 string, f32 start_x, f32 start_y, u32 color)
   InstanceData *instance_data = arena_push(f_state->frame_arena, sizeof(InstanceData) * string.size);
   
   u32 active_atlas_id = 0;
-  R_Handle active_texture;
+  R_Handle active_texture = {0};
   u32 batch_start_idx  = 0;
   u32 instance_count   = 0;
   f32 cursor_x         = start_x;
@@ -30,8 +30,6 @@ f_draw_string(String8 string, f32 start_x, f32 start_y, u32 color)
   
   while(instance_count < str32.size)
   {
-    char *ptr = string.str + instance_count;
-    
     F_GlyphNode *node = f_insert_or_get_glyph(str32.str[instance_count], NULL);
     if(instance_count > 0 && node->atlas_id != active_atlas_id)
     {
@@ -263,7 +261,7 @@ f_atlas_alloc()
   {
     
     // nb: append atlas to the end of the chain
-    u32 idx;
+    //u32 idx;
     F_Atlas *tmp = f_state->atlas;
     while(tmp->next != NULL)
     {
@@ -396,9 +394,9 @@ f_bake_glyph(F_GlyphNode *node)
   F_GlyphMetrics metrics = {0};
   {
     const f32 uv_size    = 1.0f / F_ATLAS_SIZE;
-    metrics.left_bearing = roundf(lsb - padding);
-    metrics.top_bearing  = roundf(tsb - padding);
-    metrics.advance      = advance;
+    metrics.left_bearing = (i32)roundf(lsb - padding);
+    metrics.top_bearing  = (i32)roundf(tsb - padding);
+    metrics.advance      = (i32)advance;
     metrics.width        = padded_w;
     metrics.height       = padded_h;
     
@@ -518,7 +516,7 @@ f_bake_string(String8 string)
   String32 str32 = str32_from_8(temp.arena, string);
   
   u16 *glyph_indices = arena_push(temp.arena, str32.size * sizeof(u16));
-  IDWriteFontFace_GetGlyphIndices(f_state->font_face, str32.str, str32.size, glyph_indices);
+  IDWriteFontFace_GetGlyphIndices(f_state->font_face, str32.str, (u32)str32.size, glyph_indices);
   
   DWRITE_FONT_METRICS font_metrics = {0};
   IDWriteFontFace_GetMetrics(f_state->font_face, &font_metrics);
@@ -535,7 +533,7 @@ f_bake_string(String8 string)
                                                0, 
                                                1, 
                                                glyph_indices, 
-                                               str32.size, 
+                                               (u32)str32.size, 
                                                glyph_metrics, 
                                                0);
   
@@ -563,7 +561,7 @@ f_bake_string(String8 string)
   {
     glyph_run.fontFace     = f_state->font_face;
     glyph_run.fontEmSize   = F_FONT_SIZE;
-    glyph_run.glyphCount   = str32.size;
+    glyph_run.glyphCount   = (u32)str32.size;
     glyph_run.glyphIndices = glyph_indices;
     // nb: Leave this null for automatic spacing and kerning
     //glyph_run.glyphAdvances = NULL;

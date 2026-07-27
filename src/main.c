@@ -72,7 +72,7 @@ debug_draw_arena_stat(Arena *arena, char *label, f32 x, f32 y, u32 color)
   
   if (len > 0)
   {
-    f_draw_string((String8){ (u8 *)buffer, (u64)len }, x, y, color);
+    f_draw_string((String8){ buffer, (u64)len }, x, y, color);
   }
 }
 
@@ -436,7 +436,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
           int ih = 120;
           while(node)
           {
-            f_draw_string(node->string, 0, ih, 0xffffffff);
+            f_draw_string(node->string, 0, (f32)ih, 0xffffffff);
             ih+=20;
             node = node->next;
           }
@@ -447,7 +447,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
         F_Atlas *atlas = f_state->atlas;
         for(u32 idx = 0; atlas != NULL; idx++)
         {
-          r_draw_texture(atlas->texture, 400 + idx * F_ATLAS_SIZE, 400);
+          r_draw_texture(atlas->texture, (f32)(400 + idx * F_ATLAS_SIZE), 400);
           atlas = atlas->next;
         }
         

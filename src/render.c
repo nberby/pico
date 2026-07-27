@@ -618,22 +618,6 @@ r_submit_batch(const InstanceData *instance_data, u32 length, R_Handle texture)
 }
 
 internal void
-r_draw_box(f32 x, f32 y, f32 w, f32 h, u32 color)
-{
-  // TODO(nb): 
-  /*
-  InstanceData instance_data =
-  {
-    {x, y},
-    {w, h},
-    R_UV_FULL,
-    color
-  };
-  r_submit_batch(&instance_data, 1, f_state->atlas->texture);
-  */
-}
-
-internal void
 r_draw_texture(R_Handle texture, f32 x, f32 y)
 {
   R_Tex2D *tex2d = r_tex2d_from_handle(texture);
