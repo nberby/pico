@@ -28,8 +28,8 @@ gal_destroy()
   
   for(u32 idx = 0; idx < gal_state->image_count; idx += 1)
   {
-    OutputDebugString(gal_state->images[idx]->filename.str);
-    r_tex2d_release(gal_state->images[idx]->texture);
+    OutputDebugString(gal_state->images[idx].filename.str);
+    r_tex2d_release(gal_state->images[idx].texture);
   }
   
   arena_release(gal_state->arena);
@@ -197,7 +197,7 @@ gal_get_images_in_directory(Arena *arena)
   String8Node *node = result.first;
   for(; image_idx < gal_state->image_count; image_idx += 1)
   {
-    GAL_Image *img = gal_image_from_file(arena, node->string);
+    GAL_Image img = gal_image_from_file(arena, node->string);
     gal_state->images[image_idx] = img;
     node = node->next;
   }
@@ -206,17 +206,17 @@ gal_get_images_in_directory(Arena *arena)
   return result;
 }
 
-internal GAL_Image *
+internal GAL_Image
 gal_image_from_file(Arena *arena, String8 filename)
 {
-  GAL_Image *img = arena_push_zero(arena, sizeof(GAL_Image));
+  GAL_Image img = {0};
   {
-    img->filename = filename;
-    //img->is_loaded = 1;
+    img.filename = filename;
   }
-  img->texture = gal_image_from_file_raw(arena, filename);
-  R_Tex2D *tex2d = r_tex2d_from_handle(img->texture);
-  img->size = (Vec2){(f32)tex2d->width, (f32)tex2d->height};
+
+  img.texture = gal_image_from_file_raw(arena, filename);
+  R_Tex2D *tex2d = r_tex2d_from_handle(img.texture);
+  img.size = (Vec2){(f32)tex2d->width, (f32)tex2d->height};
   return img;
 }
 
@@ -308,7 +308,7 @@ gal_get_current_image()
 {
   if(gal_state->images)
   {
-    return gal_state->images[gal_state->image_idx];
+    return &gal_state->images[gal_state->image_idx];
   }
   return NULL;
 }

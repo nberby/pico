@@ -120,7 +120,7 @@ LRESULT CALLBACK WndProc(HWND hwnd,
         gal_image_previous();
       }
       else if(wParam == VK_PRIOR)
-      {
+      { 
         POINT mouse_pt;
         GetCursorPos(&mouse_pt);
         ScreenToClient(hwnd, &mouse_pt);

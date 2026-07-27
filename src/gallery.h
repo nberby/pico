@@ -21,7 +21,7 @@ struct GAL_State
   
   //- nb: Scene context
   //String8List        file_list;
-  GAL_Image          **images;
+  GAL_Image          *images;
   u32                image_count;
   u32                image_idx;
   
@@ -46,7 +46,7 @@ internal void gal_reset();
 internal String8List gal_get_images_in_directory(Arena *arena);
 
 // TODO(nb): rework these two
-internal GAL_Image *gal_image_from_file(Arena *arena, String8 filename);
+internal GAL_Image gal_image_from_file(Arena *arena, String8 filename);
 internal R_Handle gal_image_from_file_raw(Arena *arena, String8 filename);
 
 // nb: sets the active image 
