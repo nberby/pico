@@ -493,13 +493,15 @@ f_bake_glyph(F_GlyphNode *node)
 internal void
 f_bake_glyphs(String8 string)
 {
-  String32 str32 = str32_from_8(f_state->arena, string);
+  Temp temp = scratch_begin();
+  String32 str32 = str32_from_8(temp.arena, string);
   u64 i = 0;
   while(i < str32.size)
   {
     f_insert_or_get_glyph(str32.str[i], NULL);
     i++;
   }
+  scratch_end(temp);
 }
 
 // NOTE(nb): unused for now
