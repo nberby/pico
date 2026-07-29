@@ -244,6 +244,16 @@ static inline HRESULT                           IDWriteFont_CreateFontFace      
 static inline UINT32                            IDWriteFont_Release                                          (IDWriteFont* this) { return ((UINT32 (WINAPI*)(IDWriteFont*))this->v->tbl[2])(this); }
 
 ////////////////////////////////
+//~
+
+/*
+// TODO(nb):
+1. CJK support, kind of important. Need to implement fallback fonts. These should be present
+-  on all systems.
+
+*/
+
+
 //- nb: constants
 #define F_ATLAS_SIZE     512
 #define F_GLYPH_MAP_SIZE 256
