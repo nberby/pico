@@ -36,7 +36,7 @@ struct GAL_State
   ////////////////////////////////
 };
 
-// TODO(nb): a cleanup function for when loading a different folder than the one the process spawned in
+// TODO(nb): a cleanup function for when loading a different folder than theone the process spawned in
 
 internal void gal_init();
 internal void gal_destroy();
@@ -44,8 +44,6 @@ internal void gal_draw();
 internal void gal_animate();
 internal void gal_reset();
 
-// TODO(nb): rework these two
-internal GAL_Image gal_image_from_file(Arena *arena, String8 filename);
 internal R_Handle gal_image_from_file_raw(Arena *arena, String8 filename);
 
 

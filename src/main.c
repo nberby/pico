@@ -47,9 +47,61 @@ global int test_mode = 0;
 #include "util/arenautil.c"
 #include "util/stringutil.c"
 
+////////////////////////////////
+//~ nb: Scatch functions
+#define SCRATCH_POOL_SIZE 2
+global __declspec(thread) Arena *scratch_pool[SCRATCH_POOL_SIZE]; 
+
+// Pass a conflict arena
+internal Temp
+scratch_begin_conflict(Arena *conflict_arena)
+{
+  Arena *selected_arena = NULL;
+  
+  for(u32 idx = 0; idx < SCRATCH_POOL_SIZE; idx += 1)
+  {
+    Arena *candidate = scratch_pool[idx];
+    if(candidate == NULL)
+    {
+      
+      // nb: allocate thread local arena
+      scratch_pool[idx] = arena_alloc(); 
+      candidate = scratch_pool[idx];
+    }
+    
+    // nb: if no conflict
+    if(candidate != conflict_arena)
+    {
+      selected_arena = candidate;
+      break;
+    }
+  }
+  
+  // nb: fallback in case all arenas are busy (shouldn't happen)
+  if(selected_arena == NULL)
+  {
+    __debugbreak();
+    selected_arena = scratch_pool[0];
+  }
+  return temp_begin(selected_arena);
+}
+
+internal Temp
+scratch_begin()
+{
+  return scratch_begin_conflict(NULL);
+}
+
+internal void
+scratch_end(Temp temp)
+{
+  temp_end(temp);
+}
+
 #include "render.c"
 #include "font.c"
 #include "gallery.c"
+
 
 internal void
 debug_draw_arena_stat(Arena *arena, char *label, f32 x, f32 y, u32 color)
@@ -386,7 +438,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
   gal_get_images_in_directory();
   
   // TODO(nb): set to the image opened by the program
-  gal_set_image(15);
+  gal_set_image(4);
   
   //- nb: message loop
   MSG msg = {0};
@@ -429,11 +481,14 @@ int WINAPI wWinMain(HINSTANCE hInstance,
           debug_draw_arena_stat(f_state->arena,        "f_state->arena",        0, y, text_color); y += line_height;
           debug_draw_arena_stat(f_state->frame_arena,  "f_state->frame_arena",  0, y, text_color); y += line_height;
           debug_draw_arena_stat(gal_state->arena,      "gal_state->arena",      0, y, text_color); y += line_height;
+          
+          debug_draw_arena_stat(scratch_pool[0],      "scratch_pool[0]",      0, y, text_color); y += line_height;
+          debug_draw_arena_stat(scratch_pool[1],      "scratch_pool[1]",      0, y, text_color); y += line_height;
         }
         
         //- nb: draw strings of images in folder
         {
-          u32 ih = 120;
+          u32 ih = 140;;
           for(u32 idx = 0; idx < gal_state->image_count; idx++)
           {
             GAL_Image img = gal_state->images[idx];
@@ -457,7 +512,6 @@ int WINAPI wWinMain(HINSTANCE hInstance,
         }
         
         //- nb: draw frame time
-        // TODO(nb): sample fps instead
         {
           if(gal_state->is_animating)
           {

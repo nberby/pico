@@ -585,7 +585,7 @@ r_set_transform(f32 x, f32 y, f32 scale_x, f32 scale_y)
     }
 #endif
     
-    // TODO(nb): UpdateSubresource?
+    // NOTE(nb): might UpdateSubresource be valid as well?
 #if 0    
     r_state->context->lpVtbl->UpdateSubresource(r_state->context, 
                                                 (ID3D11Resource*)r_state->constant_buffers[0], 
@@ -678,7 +678,7 @@ r_tex2d_alloc(Arena *arena, u32 w, u32 h, u8 *data)
   {
     initial_data = &initial_data_;
     initial_data->pSysMem = data;
-    // TODO(nb): why w here?
+    // TODO(nb): figure out how the heck pitch works, why w*4?
     initial_data->SysMemPitch = w * 4;
     // TODO(nb): more formats?
     //initial_data->SysMemPitch = r_tex2d_format_bytes_per_pixel_table[format] * size.x;

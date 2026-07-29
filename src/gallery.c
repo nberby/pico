@@ -50,7 +50,6 @@ gal_draw()
       {0xffffffff}
     };
     
-    // TODO(nb): linear sampler
     r_submit_batch(&instance_data, 1, img->texture);
 #if 0    
     // constant buffer approach, probably way less efficient
@@ -223,20 +222,6 @@ gal_get_images_in_directory()
   FindClose(find_handle);
 }
 
-internal GAL_Image
-gal_image_from_file(Arena *arena, String8 filename)
-{
-  GAL_Image img = {0};
-  {
-    img.filename = filename;
-  }
-  
-  img.texture = gal_image_from_file_raw(arena, filename);
-  R_Tex2D *tex2d = r_tex2d_from_handle(img.texture);
-  img.size = (Vec2){(f32)tex2d->width, (f32)tex2d->height};
-  return img;
-}
-
 // nb: returns the raw handle to the image
 internal R_Handle
 gal_image_from_file_raw(Arena *arena, String8 filename)
@@ -244,7 +229,7 @@ gal_image_from_file_raw(Arena *arena, String8 filename)
   // TODO(nb): error checking
   HRESULT hr = S_OK;
   
-  Temp temp = temp_begin(gal_state->arena);
+  Temp temp = scratch_begin();
   String16 str16 = str16_from_8(temp.arena, filename);
   
   // nb: create decoder
@@ -255,7 +240,6 @@ gal_image_from_file_raw(Arena *arena, String8 filename)
                                                                  GENERIC_READ, 
                                                                  WICDecodeMetadataCacheOnDemand, 
                                                                  &decoder);
-  temp_end(temp);
   
   if(FAILED(hr))
   {
@@ -286,7 +270,7 @@ gal_image_from_file_raw(Arena *arena, String8 filename)
   UINT stride = width * 4; // 4 bytes per pixel (RGBA)
   UINT buffer_size = stride * height;
   
-  void *pixels = arena_push(arena, buffer_size);
+  void *pixels = arena_push(temp.arena, buffer_size);
   hr = converter->lpVtbl->CopyPixels(converter, 
                                      NULL,
                                      stride, 
@@ -295,9 +279,11 @@ gal_image_from_file_raw(Arena *arena, String8 filename)
   
   R_Handle handle = r_tex2d_alloc(arena, width, height, pixels);
   
+  temp_end(temp);
   converter->lpVtbl->Release(converter);
   frame->lpVtbl->Release(frame);
   decoder->lpVtbl->Release(decoder);
+  
   return handle;
 }
 
