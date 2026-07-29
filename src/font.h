@@ -325,7 +325,7 @@ internal void f_bake_glyph(F_GlyphNode *node);
 internal void f_bake_glyphs(String8 str);
 
 // TODO(nb): use this for labels?
-internal R_Handle f_bake_string(String8 string);
+//internal R_Handle f_bake_string(String8 string);
 internal F_GlyphNode *f_get_glyph(u32 codepoint);
 internal F_GlyphNode *f_insert_or_get_glyph(u32 codepoint, BOOL *inserted);
 

@@ -455,13 +455,13 @@ int WINAPI wWinMain(HINSTANCE hInstance,
     {
       
       QueryPerformanceCounter(&p_frame_start);
-      
       ////////////////////////////////
       //- nb: clear screen
       float colors[4] = {0.078f, 0.078f, 0.078f, 1.0f};
       r_clear(colors);
       ////////////////////////////////
       
+      f_frame();
       gal_animate(p_delta);
       gal_draw();
       
@@ -532,7 +532,6 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       
       ////////////////////////////////
       r_present();
-      f_frame();
       ////////////////////////////////
       
       //- nb: calculate frame time
@@ -563,6 +562,9 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       }
     }
   }
+  arena_release(scratch_pool[0]);
+  arena_release(scratch_pool[1]);
+  
   gal_destroy();
   f_destroy();
   r_destroy();

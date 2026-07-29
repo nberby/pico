@@ -25,7 +25,7 @@ f_draw_string(String8 string, f32 start_x, f32 start_y, u32 color)
   u32 instance_count   = 0;
   f32 cursor_x         = start_x;
   
-  Temp temp = temp_begin(f_state->frame_arena);
+  Temp temp = scratch_begin();
   String32 str32 = str32_from_8(temp.arena, string);
   
   while(instance_count < str32.size)
@@ -67,7 +67,8 @@ f_draw_string(String8 string, f32 start_x, f32 start_y, u32 color)
     u32 batch_size = instance_count - batch_start_idx;
     r_submit_batch(&instance_data[batch_start_idx], batch_size, active_texture);
   }
-  temp_end(temp);
+  
+  scratch_end(temp);
 }
 
 // TODO(nb): CJK support
@@ -452,7 +453,7 @@ f_bake_glyph(F_GlyphNode *node)
   u8 *src_pixels = (u8*)dib.dsBm.bmBits;
   u32 src_pitch  = dib.dsBm.bmWidthBytes;
   
-  Temp temp = temp_begin(f_state->frame_arena);
+  Temp temp = temp_begin(f_state->arena);
   u8 *upload_buffer = arena_push(temp.arena, padded_w * padded_h * 4);
   
   for(u32 y = 0; y < padded_h; y++)
@@ -492,8 +493,7 @@ f_bake_glyph(F_GlyphNode *node)
 internal void
 f_bake_glyphs(String8 string)
 {
-  Temp temp = temp_begin(f_state->frame_arena);
-  String32 str32 = str32_from_8(temp.arena, string);
+  String32 str32 = str32_from_8(f_state->arena, string);
   u64 i = 0;
   while(i < str32.size)
   {
@@ -503,6 +503,7 @@ f_bake_glyphs(String8 string)
 }
 
 // NOTE(nb): unused for now
+#if 0
 internal R_Handle
 f_bake_string(String8 string)
 {
@@ -607,3 +608,4 @@ f_bake_string(String8 string)
   temp_end(temp);
   return result;
 }
+#endif
