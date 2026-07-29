@@ -384,7 +384,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
   f64 current_fps       = 0.0;
   ////////////////////////////////
   
-  String8List list = gal_get_images_in_directory(gal_state->arena);
+  String8List list = gal_get_images_in_directory();
   String8Node *node = list.first;
   gal_image_set(0);
   
@@ -433,14 +433,19 @@ int WINAPI wWinMain(HINSTANCE hInstance,
         
         //- nb: draw strings of images in folder
         {
-          int ih = 120;
-          while(node)
+          u32 ih = 120;
+          for(u32 idx = 0; idx < gal_state->image_count; idx++)
           {
-            f_draw_string(node->string, 0, (f32)ih, 0xffffffff);
+            GAL_Image img = gal_state->images[idx];
+            f_draw_string(img.filename, 0, (f32)ih, 0xffffffff);
+            
+            if(img.is_loaded != 0)
+            {
+              f_draw_string(String("Loaded"), 100, (f32)ih, 0xff2f5fff);
+            }
+            
             ih+=20;
-            node = node->next;
           }
-          node = list.first;
         }
         
         //- nb: draw font atlases

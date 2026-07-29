@@ -23,13 +23,12 @@ gal_destroy()
   SAFE_RELEASE(gal_state->wic_factory);
   CoUninitialize();
   
-  // TODO(nb): 
-  //r_tex2d_release(gal_state->current_image->texture);
-  
   for(u32 idx = 0; idx < gal_state->image_count; idx += 1)
   {
-    OutputDebugString(gal_state->images[idx].filename.str);
-    r_tex2d_release(gal_state->images[idx].texture);
+    if(gal_state->images[idx].is_loaded == 1)
+    {
+      r_tex2d_release(gal_state->images[idx].texture);
+    }
   }
   
   arena_release(gal_state->arena);
@@ -41,6 +40,11 @@ gal_draw()
   GAL_Image *img = gal_get_current_image();
   if(img)
   {
+    if(img->is_loaded == 0)
+    {
+      __debugbreak();
+      return;
+    }
     //- nb: draw the image centered
     R_Tex2D *tex2d = r_tex2d_from_handle(img->texture);
     InstanceData instance_data = 
@@ -74,19 +78,19 @@ gal_animate(double dt)
   */
   f32 decay_rate = 15.0f;
   f32 blend = 1.0f -expf(-decay_rate * (float)dt);
-
-
+  
+  
   // nb: error vectors
   Vec2 size_err   = vec2_sub(gal_state->target_size,   gal_state->current_size);
   Vec2 offset_err = vec2_sub(gal_state->target_offset, gal_state->current_offset);
   
   // TODO(nb): these get stuck on high zoom levels due to some float math issues,
   // resulting in is_animating not getting toggled off
-
+  
   // nb: step vectors forward
   gal_state->current_size   = vec2_add(gal_state->current_size,   vec2_scale(size_err, blend));
   gal_state->current_offset = vec2_add(gal_state->current_offset, vec2_scale(offset_err, blend));
-
+  
   // nb: settling check
   f32 size_dist_sq   = vec2_dot(size_err, size_err);
   f32 offset_dist_sq = vec2_dot(offset_err, offset_err);
@@ -149,8 +153,26 @@ gal_reset()
   gal_state->is_animating = 1;
 }
 
+internal void
+gal_load_image(u32 idx)
+{
+  if(idx >= gal_state->image_count)
+  {
+    return;
+  }
+  GAL_Image img = gal_state->images[idx];
+  if(img.is_loaded == 0)
+  {
+    img.texture = gal_image_from_file_raw(gal_state->arena, img.filename);
+    R_Tex2D *tex2d = r_tex2d_from_handle(img.texture);
+    img.size = (Vec2){(f32)tex2d->width, (f32)tex2d->height};
+    img.is_loaded = 1;
+    gal_state->images[idx] = img;
+  }
+}
+
 internal String8List
-gal_get_images_in_directory(Arena *arena)
+gal_get_images_in_directory()
 {
   String8List result = {0};
   
@@ -176,14 +198,14 @@ gal_get_images_in_directory(Arena *arena)
       continue;
     }
     u64 len = wcslen(find_data.cFileName);
-    String8 string8 = str8_from_16_cstr(arena, find_data.cFileName, len);
+    String8 string8 = str8_from_16_cstr(gal_state->arena, find_data.cFileName, len);
     
     //- nb: filter images
     for(u32 i = 0; i < ArraySize(extensions); i+=1)
     {
       if(str8_ends_with(string8, extensions[i], 1))
       {
-        str8_list_push(arena, &result, string8);
+        str8_list_push(gal_state->arena, &result, string8);
         break;
       }
     }
@@ -193,7 +215,7 @@ gal_get_images_in_directory(Arena *arena)
   
   //- nb: load images
   // TODO(nb): dont load every image, load adjacent images only
-  gal_state->images = arena_push(gal_state->arena, sizeof(GAL_Image*) * result.count);
+  gal_state->images = arena_push_zero(gal_state->arena, sizeof(GAL_Image) * result.count);
   gal_state->image_count = (u32)result.count;
   
   // Populate images
@@ -201,11 +223,14 @@ gal_get_images_in_directory(Arena *arena)
   String8Node *node = result.first;
   for(; image_idx < gal_state->image_count; image_idx += 1)
   {
-    GAL_Image img = gal_image_from_file(arena, node->string);
+    //GAL_Image img = gal_image_from_file(arena, node->string);
+    GAL_Image img  = {0};
+    img.filename = node->string;
     gal_state->images[image_idx] = img;
     node = node->next;
   }
   
+  gal_load_image(0);
   FindClose(find_handle);
   return result;
 }
@@ -217,7 +242,7 @@ gal_image_from_file(Arena *arena, String8 filename)
   {
     img.filename = filename;
   }
-
+  
   img.texture = gal_image_from_file_raw(arena, filename);
   R_Tex2D *tex2d = r_tex2d_from_handle(img.texture);
   img.size = (Vec2){(f32)tex2d->width, (f32)tex2d->height};
@@ -295,7 +320,7 @@ gal_image_set(u32 idx)
   {
     return;
   }
-  
+  gal_load_image(idx);
   gal_state->image_idx = idx;
   gal_reset();
 }

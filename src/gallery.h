@@ -11,6 +11,7 @@ struct GAL_Image
   String8           filename;
   R_Handle          texture;
   Vec2              size;
+  b32               is_loaded;
 };
 
 typedef struct GAL_State GAL_State;
@@ -43,7 +44,8 @@ internal void gal_draw();
 internal void gal_animate();
 internal void gal_reset();
 
-internal String8List gal_get_images_in_directory(Arena *arena);
+internal void gal_load_image(u32 idx);
+internal String8List gal_get_images_in_directory();
 
 // TODO(nb): rework these two
 internal GAL_Image gal_image_from_file(Arena *arena, String8 filename);
