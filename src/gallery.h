@@ -3,6 +3,19 @@
 #ifndef GALLERY_H
 #define GALLERY_H
 
+/*
+TODO: 
+1. Need a variable like neightbor_depth to know how many neighbors to load at a time.
+-  When this is done, I need to populate a list of neighbors to be sent off to separate
+-  threads. ID3D11Device is thread-safe (NOT DeviceContext!!!).
+2. Need an eviction sytsem for images that no longer need to be loaded. Maybe this should
+-  should be slightly more lenient than the neighbor_depth used for loading? Let's say
+-  I load the 3 closest pictures to the current cursor, but only start evicting images
+-  that are further than 5 from the cursor? Something like that.
+3. Read from argv, find the picture index in the current directory and display that first.
+-  If we we this, pico can finally be uesd as a normal image viewer. 
+*/
+
 #include <wincodec.h>
 
 typedef struct GAL_Image GAL_Image;

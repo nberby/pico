@@ -48,7 +48,7 @@ global int test_mode = 0;
 #include "util/stringutil.c"
 
 ////////////////////////////////
-//~ nb: Scatch functions
+//~ nb: Scratch functions
 #define SCRATCH_POOL_SIZE 2
 global __declspec(thread) Arena *scratch_pool[SCRATCH_POOL_SIZE]; 
 
@@ -98,11 +98,13 @@ scratch_end(Temp temp)
   temp_end(temp);
 }
 
+////////////////////////////////
+//~ nb: Module includes
 #include "render.c"
 #include "font.c"
 #include "gallery.c"
 
-
+// TODO(nb): Get rid of this, or streamline it
 internal void
 debug_draw_arena_stat(Arena *arena, char *label, f32 x, f32 y, u32 color)
 {
