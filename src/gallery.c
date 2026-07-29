@@ -297,6 +297,35 @@ gal_set_image(u32 idx)
   }
   gal_load_image(idx);
   gal_state->image_idx = idx;
+  
+  
+  
+  // TODO(nb): load neighboring images
+  
+  // nb: right 
+  for(u32 i = 1; i <= 5; i++)
+  {
+    u32 neighbor_idx = idx + i;
+    if(neighbor_idx == gal_state->image_count)
+    {
+      break;
+    }
+    gal_load_image(neighbor_idx);
+  }
+  
+  // nb: left
+  if(idx > 0)
+  {
+    for(u32 i = 1; i <= 5; i++)
+    {
+      if(i > idx)
+      {
+        break;
+      }
+      u32 neighbor_idx = idx - i;
+      gal_load_image(neighbor_idx);
+    }
+  }
   gal_reset();
 }
 

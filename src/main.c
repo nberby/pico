@@ -210,19 +210,19 @@ LRESULT CALLBACK WndProc(HWND hwnd,
       }
       else if(wParam == 'W')
       {
-        gal_pan((Vec2){0, -100.0});
+        gal_pan((Vec2){0, 100.0});
       }
       else if(wParam == 'A')
       {
-        gal_pan((Vec2){-100.0, 0});
+        gal_pan((Vec2){100.0, 0});
       }
       else if(wParam == 'S')
       {
-        gal_pan((Vec2){0, 100.0});
+        gal_pan((Vec2){0, -100.0});
       }
       else if(wParam == 'D')
       {
-        gal_pan((Vec2){100.0, 0});
+        gal_pan((Vec2){-100.0, 0});
       }
       
     }
@@ -500,9 +500,9 @@ int WINAPI wWinMain(HINSTANCE hInstance,
             {
               f_draw_string(String("Loaded"), 100, (f32)ih, 0xff2f5fff);
             }
-            
             ih+=20;
           }
+          f_draw_string(String("CURRENT"), 160, (f32)gal_state->image_idx * 20 + 140, 0xff2f5fff);
         }
         
         //- nb: draw font atlases

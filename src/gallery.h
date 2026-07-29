@@ -33,18 +33,17 @@ struct GAL_State
   Arena              *arena;
   IWICImagingFactory *wic_factory;
   
-  //- nb: Scene context
+  //- nb: scene context
   //String8List        file_list;
   GAL_Image          *images;
   u32                image_count;
   u32                image_idx;
   
+  //- nb: display data
   Vec2               current_offset;
   Vec2               current_size;
-  
   Vec2               target_offset;
   Vec2               target_size;
-  
   b32                is_animating;
   ////////////////////////////////
 };
