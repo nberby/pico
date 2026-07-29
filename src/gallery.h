@@ -44,17 +44,18 @@ internal void gal_draw();
 internal void gal_animate();
 internal void gal_reset();
 
-internal void gal_load_image(u32 idx);
-internal String8List gal_get_images_in_directory();
-
 // TODO(nb): rework these two
 internal GAL_Image gal_image_from_file(Arena *arena, String8 filename);
 internal R_Handle gal_image_from_file_raw(Arena *arena, String8 filename);
 
+
+internal void gal_load_image(u32 idx);
+internal void gal_get_images_in_directory();
 // nb: sets the active image 
-internal void gal_image_set(u32 idx);
-internal iVec2 gal_image_get_size(GAL_Image *image);
+internal void gal_set_image(u32 idx);
+internal iVec2 gal_get_image_size(GAL_Image *image);
 internal GAL_Image *gal_get_current_image();
+
 internal void gal_image_next();
 internal void gal_image_previous();
 

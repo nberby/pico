@@ -4,7 +4,6 @@
 #pragma comment(lib, "user32")
 #pragma comment(lib, "ole32")
 
-
 #include <intrin.h>
 #define Assert(cond) do{ if(!(cond)) __debugbreak(); } while(0)
 #define AssertPow2(x) Assert(x > 0 && ( x & (x - 1)) == 0)
@@ -384,9 +383,10 @@ int WINAPI wWinMain(HINSTANCE hInstance,
   f64 current_fps       = 0.0;
   ////////////////////////////////
   
-  String8List list = gal_get_images_in_directory();
-  String8Node *node = list.first;
-  gal_image_set(0);
+  gal_get_images_in_directory();
+  
+  // TODO(nb): set to the image opened by the program
+  gal_set_image(15);
   
   //- nb: message loop
   MSG msg = {0};
@@ -411,7 +411,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       gal_animate(p_delta);
       gal_draw();
       
-      if(list.count == 0)
+      if(gal_state->image_count == 0)
       {
         f_draw_string(String("No images found in directory"), 0, 0, 0xffffffff);
       }

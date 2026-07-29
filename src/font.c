@@ -35,7 +35,7 @@ f_draw_string(String8 string, f32 start_x, f32 start_y, u32 color)
     {
       u32 batch_size = instance_count - batch_start_idx;
       r_submit_batch(&instance_data[batch_start_idx], batch_size, active_texture);
-      OutputDebugString("f_draw_string(): Flushing batch\n");
+      OutputDebugString("[Info] f_draw_string(): Flushing batch\n");
       // nb: start a new batch
       batch_start_idx = instance_count;
     }
@@ -179,7 +179,7 @@ f_init()
   //- nb: font fallback
   if(!exists) 
   {
-    OutputDebugString("f_init(): Using fallback font\n");
+    OutputDebugString("[Warning] f_init(): Using fallback font\n");
     index = 0; 
   }
   
@@ -233,7 +233,7 @@ f_destroy()
 internal F_Atlas*
 f_atlas_alloc()
 {
-  OutputDebugString("f_atlas_alloc(): Atlas allocated\n");
+  OutputDebugString("[Info] f_atlas_alloc(): Atlas allocated\n");
   
   F_Atlas *atlas = arena_push(f_state->arena, sizeof(F_Atlas));
   {
@@ -332,7 +332,7 @@ f_bake_glyph(F_GlyphNode *node)
   IDWriteFontFace_GetGlyphIndices(f_state->font_face, &node->codepoint, 1, &glyph_idx);
   if(glyph_idx == 0)
   {
-    OutputDebugString("f_bake_glyph(): Failed to get glyph index\n");
+    OutputDebugString("[Warning] f_bake_glyph(): Failed to get glyph index\n");
   }
   
   // nb:gGet metrics

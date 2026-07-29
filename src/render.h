@@ -121,5 +121,6 @@ internal R_Handle r_handle_from_tex2d(R_Tex2D *texture);
 global R_State *r_state = 0;
 global R_Tex2D r_tex2d_nil = {&r_tex2d_nil};
 global R_Tex2D r_tex2d_white = {&r_tex2d_nil};
+global R_Tex2D r_tex2d_error = {&r_tex2d_nil};
 
 #endif //RENDER_H

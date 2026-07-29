@@ -40,11 +40,6 @@ gal_draw()
   GAL_Image *img = gal_get_current_image();
   if(img)
   {
-    if(img->is_loaded == 0)
-    {
-      __debugbreak();
-      return;
-    }
     //- nb: draw the image centered
     R_Tex2D *tex2d = r_tex2d_from_handle(img->texture);
     InstanceData instance_data = 
@@ -156,10 +151,6 @@ gal_reset()
 internal void
 gal_load_image(u32 idx)
 {
-  if(idx >= gal_state->image_count)
-  {
-    return;
-  }
   GAL_Image img = gal_state->images[idx];
   if(img.is_loaded == 0)
   {
@@ -171,10 +162,10 @@ gal_load_image(u32 idx)
   }
 }
 
-internal String8List
+internal void
 gal_get_images_in_directory()
 {
-  String8List result = {0};
+  String8List list = {0};
   
   //- nb: accepted files
   const String8 extensions[] =
@@ -205,7 +196,7 @@ gal_get_images_in_directory()
     {
       if(str8_ends_with(string8, extensions[i], 1))
       {
-        str8_list_push(gal_state->arena, &result, string8);
+        str8_list_push(gal_state->arena, &list, string8);
         break;
       }
     }
@@ -215,24 +206,21 @@ gal_get_images_in_directory()
   
   //- nb: load images
   // TODO(nb): dont load every image, load adjacent images only
-  gal_state->images = arena_push_zero(gal_state->arena, sizeof(GAL_Image) * result.count);
-  gal_state->image_count = (u32)result.count;
+  gal_state->images = arena_push_zero(gal_state->arena, sizeof(GAL_Image) * list.count);
+  gal_state->image_count = (u32)list.count;
   
   // Populate images
   u32 image_idx = 0;
-  String8Node *node = result.first;
+  String8Node *node = list.first;
   for(; image_idx < gal_state->image_count; image_idx += 1)
   {
-    //GAL_Image img = gal_image_from_file(arena, node->string);
     GAL_Image img  = {0};
     img.filename = node->string;
     gal_state->images[image_idx] = img;
     node = node->next;
   }
   
-  gal_load_image(0);
   FindClose(find_handle);
-  return result;
 }
 
 internal GAL_Image
@@ -314,11 +302,12 @@ gal_image_from_file_raw(Arena *arena, String8 filename)
 }
 
 internal void
-gal_image_set(u32 idx)
+gal_set_image(u32 idx)
 {
-  if(idx > gal_state->image_count -1)
+  if(idx > gal_state->image_count - 1)
   {
-    return;
+    OutputDebugString("[Warning] gal_set_image(): Invalid image index given, defaulting to 0\n");
+    idx = 0;
   }
   gal_load_image(idx);
   gal_state->image_idx = idx;
@@ -326,7 +315,7 @@ gal_image_set(u32 idx)
 }
 
 internal iVec2
-gal_image_get_size(GAL_Image *img)
+gal_get_image_size(GAL_Image *img)
 {
   R_Tex2D *tex2d = r_tex2d_from_handle(img->texture);
   return (iVec2){tex2d->width, tex2d->height};
@@ -353,7 +342,7 @@ gal_image_next()
   else
   {
     gal_state->image_idx += 1;
-    gal_image_set(gal_state->image_idx);
+    gal_set_image(gal_state->image_idx);
   }
 }
 
@@ -368,7 +357,7 @@ gal_image_previous()
   else
   {
     gal_state->image_idx -= 1;
-    gal_image_set(gal_state->image_idx);
+    gal_set_image(gal_state->image_idx);
   }
 }
 

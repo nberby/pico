@@ -72,6 +72,9 @@ r_destroy()
   
   //- nb: white texture
   SAFE_RELEASE(r_tex2d_white.view);
+  SAFE_RELEASE(r_tex2d_error.view);
+  SAFE_RELEASE(r_tex2d_white.texture);
+  SAFE_RELEASE(r_tex2d_error.texture);
   
   //- nb: shader frees
   SAFE_RELEASE(r_state->constant_buffers[0]);
@@ -115,7 +118,7 @@ r_destroy()
 internal void
 r_create_device_resources()
 {
-  OutputDebugString("r_create_device_resources()\n");
+  OutputDebugString("[Info] r_create_device_resources()\n");
   u32 creation_flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
 #ifdef _DEBUG
   creation_flags |= D3D11_CREATE_DEVICE_DEBUG;
@@ -374,7 +377,7 @@ r_create_device_resources()
 internal void
 r_create_window_size_dependent_resources()
 {
-  OutputDebugString("r_create_window_size_dependent_resources()\n");
+  OutputDebugString("[Info] r_create_window_size_dependent_resources()\n");
   Assert(r_state->hwnd);
   
   r_state->context->lpVtbl->OMSetRenderTargets(r_state->context, 0, NULL, NULL);
@@ -398,7 +401,7 @@ r_create_window_size_dependent_resources()
 #ifdef _DEBUG
       char buff[128];
       u32 reason = (hr == DXGI_ERROR_DEVICE_REMOVED) ? r_state->device->lpVtbl->GetDeviceRemovedReason(r_state->device) : hr;
-      sprintf_s(buff, sizeof(buff), "r_create_window_size_dependent_resources(): Device Lost on ResizeBuffers: Reason code 0x%08X\n", reason);
+      sprintf_s(buff, sizeof(buff), "[Error] r_create_window_size_dependent_resources(): Device Lost on ResizeBuffers: Reason code 0x%08X\n", reason);
       OutputDebugString(buff);
 #endif
       
@@ -551,7 +554,7 @@ r_present()
 #ifdef _DEBUG
     char buff[64];
     u32 reason = (hr == DXGI_ERROR_DEVICE_REMOVED) ? r_state->device->lpVtbl->GetDeviceRemovedReason(r_state->device) : hr;
-    sprintf_s(buff, sizeof(buff), "r_present(): Device Lost on ResizeBuffers: Reason code 0x%08X\n", reason);
+    sprintf_s(buff, sizeof(buff), "[Error] r_present(): Device Lost on ResizeBuffers: Reason code 0x%08X\n", reason);
     OutputDebugString(buff);
 #endif
     // If the device was removed for any reason, a new device and swap chain will need to be created
