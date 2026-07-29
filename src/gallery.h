@@ -4,7 +4,7 @@
 #define GALLERY_H
 
 /*
-TODO: 
+TODO(nb): 
 1. Need a variable like neightbor_depth to know how many neighbors to load at a time.
 -  When this is done, I need to populate a list of neighbors to be sent off to separate
 -  threads. ID3D11Device is thread-safe (NOT DeviceContext!!!).
