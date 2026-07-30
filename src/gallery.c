@@ -115,7 +115,6 @@ gal_thread_proc(LPVOID *param)
     GAL_ThreadWorkResult result = {0};
     result.idx = item.idx;
     
-    
     ////////////////////////////////
     String16 str16 = str16_from_8(local_arena, item.filename);
     u32 width;
@@ -293,13 +292,6 @@ gal_draw()
 internal void
 gal_animate(double dt)
 {
-  // NOTE(nb): This is set in main loop instead.
-  /*
-  if (dt > 0.1f) 
-  {
-    dt = 0.1f;
-  }
-  */
   f32 decay_rate = 15.0f;
   f32 blend = 1.0f -expf(-decay_rate * (float)dt);
   
