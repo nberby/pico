@@ -531,6 +531,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       }
       
       ////////////////////////////////
+      
       r_present();
       ////////////////////////////////
       

@@ -2,6 +2,149 @@
 
 #pragma comment(lib, "windowscodecs")
 
+////////////////////////////////
+//~ nb:Threading
+
+#define THREADING_ENABLED 0
+#if THREADING_ENABLED
+static __declspec(thread) Arena *local_arena = 0;
+static __declspec(thread) IWICImagingFactory *local_wic_factory = 0;
+static HANDLE threads[GAL_NUM_THREADS];
+
+void
+gal_init_threads()
+{
+  GAL_ThreadContext *thread_context = arena_push(gal_state->arena, sizeof(GAL_ThreadContext));
+  thread_context->device = r_state->device;
+  
+  InitializeCriticalSectionAndSpinCount(&gal_state->thread_work_queue.critical_section,   4000);
+  InitializeCriticalSectionAndSpinCount(&gal_state->thread_result_queue.critical_section, 4000);
+  
+  thread_context->work_queue   = &gal_state->thread_work_queue;
+  thread_context->result_queue = &gal_state->thread_result_queue;
+  
+  thread_context->work_queue->semaphore = CreateSemaphore(NULL,
+                                                          0,
+                                                          GAL_THREAD_QUEUE_CAPACITY,
+                                                          NULL);
+  gal_state->thread_context = thread_context;
+  
+  for(u32 i = 0; i < GAL_NUM_THREADS; i += 1)
+  {
+    threads[i] = CreateThread(NULL,
+                              0,
+                              gal_thread_proc,
+                              thread_context,
+                              0,
+                              NULL);
+  }
+}
+
+void
+gal_destroy_threads()
+{
+  for(u32 i = 0; i < GAL_NUM_THREADS; i += 1)
+  {
+    gal_push_work(gal_state->thread_context->work_queue, 0, String(""), 1);
+  }
+  WaitForMultipleObjects(GAL_NUM_THREADS, threads, TRUE, INFINITE);
+  for(u32 i = 0; i < GAL_NUM_THREADS; i += 1)
+  {
+    CloseHandle(threads[i]);
+  }
+}
+
+DWORD WINAPI gal_thread_proc(LPVOID *param)
+{
+  if(!local_arena)
+  {
+    local_arena = arena_alloc();
+  }
+  if(!local_wic_factory)
+  {
+    HRESULT hr = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    hr = CoCreateInstance(&CLSID_WICImagingFactory2, 
+                          NULL, 
+                          CLSCTX_INPROC_SERVER, 
+                          &IID_IWICImagingFactory,
+                          (void**)&local_wic_factory);
+    if(FAILED(hr))
+    {
+      OutputDebugString("[Error][Thread] Failed to create thread local WIC factory]\n");
+    }
+  }
+  
+  GAL_ThreadContext *ctx= (GAL_ThreadContext*)param;
+  for(;;)
+  {
+    arena_clear(local_arena);
+    WaitForSingleObject(ctx->work_queue->semaphore, INFINITE);
+    
+    //- nb: pop work item
+    GAL_ThreadWorkItem item;
+    EnterCriticalSection(&ctx->work_queue->critical_section);
+    item = ctx->work_queue->items[ctx->work_queue->head % GAL_THREAD_QUEUE_CAPACITY];
+    ctx->work_queue->head++;
+    LeaveCriticalSection(&ctx->work_queue->critical_section);
+    
+    // nb: kill it
+    if(item.should_kill != 0)
+    {
+      break;
+    }
+    
+    GAL_ThreadWorkResult result = {0};
+    result.idx = item.idx;
+    
+    // load texture
+    // ...
+    
+    char buffer[64];
+    sprintf_s(buffer, 128, "[Thread] Loading index %d\n", item.idx);
+    OutputDebugString(buffer);
+    
+    //- nb: push to result queue
+    EnterCriticalSection(&ctx->result_queue->critical_section);
+    ctx->result_queue->items[ctx->result_queue->tail % GAL_THREAD_QUEUE_CAPACITY] = result;
+    ctx->result_queue->tail++;
+    LeaveCriticalSection(&ctx->result_queue->critical_section);
+  }
+  
+  OutputDebugString("[Thread] Killing thread\n");
+  SAFE_RELEASE(local_wic_factory);
+  arena_release(local_arena);
+  CoUninitialize();
+  return 0;
+}
+
+void gal_push_work(GAL_ThreadWorkQueue *queue, u32 idx, String8 filename, b32 should_kill)
+{
+  EnterCriticalSection(&queue->critical_section);
+  GAL_ThreadWorkItem* item = &queue->items[queue->tail % GAL_THREAD_QUEUE_CAPACITY];
+  item->idx = idx;
+  item->should_kill = should_kill;
+  // NOTE(nb): string needs to stay in memory while the thread works on it
+  item->filename = filename; 
+  queue->tail++;
+  LeaveCriticalSection(&queue->critical_section);
+  ReleaseSemaphore(queue->semaphore, 1, NULL);
+}
+
+void gal_poll_result(GAL_ThreadResultQueue *queue)
+{
+  EnterCriticalSection(&queue->critical_section);
+  while(queue->head != queue->tail) 
+  {
+    GAL_ThreadWorkResult res = queue->items[queue->head % GAL_THREAD_QUEUE_CAPACITY];
+    u32 idx = res.idx;
+    queue->head++;
+  }
+  LeaveCriticalSection(&queue->critical_section);
+}
+#endif
+
+
+////////////////////////////////
 internal void
 gal_init()
 {

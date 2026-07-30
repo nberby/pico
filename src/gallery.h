@@ -8,16 +8,84 @@ TODO(nb):
 1. Need a variable like neightbor_depth to know how many neighbors to load at a time.
 -  When this is done, I need to populate a list of neighbors to be sent off to separate
 -  threads. ID3D11Device is thread-safe (NOT DeviceContext!!!).
+-  Pass widht and height in ThreadWorkResult?
+
 2. Need an eviction sytsem for images that no longer need to be loaded. Maybe this should
 -  should be slightly more lenient than the neighbor_depth used for loading? Let's say
 -  I load the 3 closest pictures to the current cursor, but only start evicting images
 -  that are further than 5 from the cursor? Something like that.
+
 3. Read from argv, find the picture index in the current directory and display that first.
 -  If we we this, pico can finally be uesd as a normal image viewer. 
+
+4. Load thumbnails in the background
 */
 
 #include <wincodec.h>
 
+#define THREADING_ENABLED 0
+
+#if THREADING_ENABLED
+#define GAL_THREAD_QUEUE_CAPACITY 256
+#define GAL_NUM_THREADS 4
+
+////////////////////////////////
+//~ nb: Threading
+typedef struct GAL_ThreadWorkItem GAL_ThreadWorkItem;
+struct GAL_ThreadWorkItem
+{
+  u32     idx;
+  b32     should_kill;
+  String8 filename;
+};
+
+typedef struct GAL_ThreadWorkResult GAL_ThreadWorkResult;
+struct GAL_ThreadWorkResult
+{
+  u32                      idx;
+  ID3D11Texture2D          *texture;
+  ID3D11ShaderResourceView *view;
+};
+
+typedef struct GAL_ThreadWorkQueue GAL_ThreadWorkQueue;
+struct GAL_ThreadWorkQueue
+{
+  GAL_ThreadWorkItem items[GAL_THREAD_QUEUE_CAPACITY];
+  CRITICAL_SECTION critical_section;
+  HANDLE semaphore;
+  //__declspec(align(64)) 
+  u32 tail;
+  //__declspec(align(64)) 
+  u32 head;
+};
+
+typedef struct GAL_ThreadResultQueue GAL_ThreadResultQueue;
+struct GAL_ThreadResultQueue
+{
+  GAL_ThreadWorkResult items[GAL_THREAD_QUEUE_CAPACITY];
+  CRITICAL_SECTION critical_section;
+  //__declspec(align(64)) 
+  u32 head;
+  //__declspec(align(64)) 
+  u32 tail;
+};
+
+typedef struct GAL_ThreadContext GAL_ThreadContext;
+struct GAL_ThreadContext
+{
+  GAL_ThreadWorkQueue   *work_queue;
+  GAL_ThreadResultQueue *result_queue;
+  ID3D11Device3         *device;
+};
+
+void gal_init_threads();
+void gal_destroy_threads();
+DWORD WINAPI gal_thread_proc(LPVOID *param);
+void gal_push_work(GAL_ThreadWorkQueue *queue, u32 idx, String8 filename, b32 should_kill);
+void gal_poll_result(GAL_ThreadResultQueue *queue);
+#endif
+
+////////////////////////////////
 typedef struct GAL_Image GAL_Image;
 struct GAL_Image
 {
@@ -38,6 +106,13 @@ struct GAL_State
   GAL_Image          *images;
   u32                image_count;
   u32                image_idx;
+  
+#if THREADING_ENABLED
+  //- nb: threading
+  GAL_ThreadContext     *thread_context;
+  GAL_ThreadWorkQueue   thread_work_queue;
+  GAL_ThreadResultQueue thread_result_queue;
+#endif
   
   //- nb: display data
   Vec2               current_offset;
