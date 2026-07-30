@@ -5,7 +5,6 @@
 ////////////////////////////////
 //~ nb:Threading
 
-#define THREADING_ENABLED 0
 #if THREADING_ENABLED
 static __declspec(thread) Arena *local_arena = 0;
 static __declspec(thread) IWICImagingFactory *local_wic_factory = 0;
@@ -31,34 +30,53 @@ gal_init_threads()
   
   for(u32 i = 0; i < GAL_NUM_THREADS; i += 1)
   {
-    threads[i] = CreateThread(NULL,
-                              0,
-                              gal_thread_proc,
-                              thread_context,
-                              0,
-                              NULL);
+    threads[i] = CreateThread(NULL, 0, gal_thread_proc, thread_context, 0, NULL);
   }
 }
 
 void
 gal_destroy_threads()
 {
+  
+  // nb: send a poison pill to all threads
   for(u32 i = 0; i < GAL_NUM_THREADS; i += 1)
   {
     gal_push_work(gal_state->thread_context->work_queue, 0, String(""), 1);
   }
+  
+  // nb: wait for threads and close theem
   WaitForMultipleObjects(GAL_NUM_THREADS, threads, TRUE, INFINITE);
   for(u32 i = 0; i < GAL_NUM_THREADS; i += 1)
   {
     CloseHandle(threads[i]);
   }
+  OutputDebugString("[Info] Killed all threads\n");
+  
+  // nb: Free the remaining textures that have been fetched by the threads.
+  // This is essentially a lite version of gal_poll_result that does not
+  // allocate memory for a Tex2D. We just want to destroy the D3D11
+  // texture data.
+  GAL_ThreadResultQueue *queue = gal_state->thread_context->result_queue;
+  while(queue->head != queue->tail) 
+  {
+    GAL_ThreadWorkResult res = queue->items[queue->head % GAL_THREAD_QUEUE_CAPACITY];
+    GAL_Image *img = &gal_state->images[res.idx];
+    img->is_loaded = 0;
+    img->is_processing = 0;
+    SAFE_RELEASE(res.texture);
+    SAFE_RELEASE(res.view);
+    queue->head++;
+  }
 }
 
-DWORD WINAPI gal_thread_proc(LPVOID *param)
+DWORD WINAPI 
+gal_thread_proc(LPVOID *param)
 {
+  
+  //- nb: thread local memory setup
   if(!local_arena)
   {
-    local_arena = arena_alloc();
+    local_arena = arena_alloc_reserve(Megabytes(64));
   }
   if(!local_wic_factory)
   {
@@ -74,7 +92,8 @@ DWORD WINAPI gal_thread_proc(LPVOID *param)
     }
   }
   
-  GAL_ThreadContext *ctx= (GAL_ThreadContext*)param;
+  //- nb: thread loop
+  GAL_ThreadContext *ctx = (GAL_ThreadContext*)param;
   for(;;)
   {
     arena_clear(local_arena);
@@ -87,7 +106,7 @@ DWORD WINAPI gal_thread_proc(LPVOID *param)
     ctx->work_queue->head++;
     LeaveCriticalSection(&ctx->work_queue->critical_section);
     
-    // nb: kill it
+    // nb: kill thread
     if(item.should_kill != 0)
     {
       break;
@@ -96,8 +115,45 @@ DWORD WINAPI gal_thread_proc(LPVOID *param)
     GAL_ThreadWorkResult result = {0};
     result.idx = item.idx;
     
-    // load texture
-    // ...
+    
+    ////////////////////////////////
+    String16 str16 = str16_from_8(local_arena, item.filename);
+    u32 width;
+    u32 height;
+    void *pixels = gal_wic_load(local_arena, local_wic_factory, item.filename, &width, &height);
+    
+    D3D11_SUBRESOURCE_DATA initial_data = {0};
+    {
+      initial_data.pSysMem = pixels;
+      initial_data.SysMemPitch = width * 4;
+      // TODO(nb): more formats?
+      //initial_data->SysMemPitch = r_tex2d_format_bytes_per_pixel_table[format] * size.x;
+    }
+    
+    //- nb: create texture
+    D3D11_TEXTURE2D_DESC texture_desc = {0};
+    {
+      texture_desc.Width              = width;
+      texture_desc.Height             = height;
+      texture_desc.MipLevels          = 1;
+      texture_desc.ArraySize          = 1;
+      texture_desc.Format             = DXGI_FORMAT_R8G8B8A8_UNORM;
+      texture_desc.SampleDesc.Count   = 1;
+      texture_desc.Usage              = D3D11_USAGE_DEFAULT;
+      texture_desc.BindFlags          = D3D11_BIND_SHADER_RESOURCE;
+    }
+    
+    ctx->device->lpVtbl->CreateTexture2D(ctx->device, &texture_desc, &initial_data, &result.texture);
+    ctx->device->lpVtbl->CreateShaderResourceView(ctx->device, 
+                                                  (ID3D11Resource *)result.texture, 
+                                                  0, 
+                                                  &result.view);
+    
+    // TODO(nb): add more info: format, resource kind etc
+    
+    result.width = width;
+    result.height = height;
+    ////////////////////////////////
     
     char buffer[64];
     sprintf_s(buffer, 128, "[Thread] Loading index %d\n", item.idx);
@@ -110,7 +166,7 @@ DWORD WINAPI gal_thread_proc(LPVOID *param)
     LeaveCriticalSection(&ctx->result_queue->critical_section);
   }
   
-  OutputDebugString("[Thread] Killing thread\n");
+  //OutputDebugString("[Thread] Killing thread\n");
   SAFE_RELEASE(local_wic_factory);
   arena_release(local_arena);
   CoUninitialize();
@@ -123,7 +179,6 @@ void gal_push_work(GAL_ThreadWorkQueue *queue, u32 idx, String8 filename, b32 sh
   GAL_ThreadWorkItem* item = &queue->items[queue->tail % GAL_THREAD_QUEUE_CAPACITY];
   item->idx = idx;
   item->should_kill = should_kill;
-  // NOTE(nb): string needs to stay in memory while the thread works on it
   item->filename = filename; 
   queue->tail++;
   LeaveCriticalSection(&queue->critical_section);
@@ -137,6 +192,29 @@ void gal_poll_result(GAL_ThreadResultQueue *queue)
   {
     GAL_ThreadWorkResult res = queue->items[queue->head % GAL_THREAD_QUEUE_CAPACITY];
     u32 idx = res.idx;
+    
+    // nb: get a texture pointer from the pool
+    R_Tex2D *texture = r_get_first_free_tex2d(r_state->arena);
+    
+    texture->width  = res.width;
+    texture->height = res.height;
+    texture->texture = res.texture;
+    texture->view = res.view;
+    
+    R_Handle handle = r_handle_from_tex2d(texture);
+    GAL_Image *img = &gal_state->images[idx];
+    img->texture = handle;
+    img->is_loaded = 1;
+    img->is_processing = 0;
+    img->size = (Vec2){(f32)res.width, (f32)res.height};
+    
+    
+    // NOTE(nb): We need this to set the canvas on the first load.
+    if(gal_state->image_idx == idx)
+    {
+      gal_reset();
+    }
+    
     queue->head++;
   }
   LeaveCriticalSection(&queue->critical_section);
@@ -158,11 +236,20 @@ gal_init()
                         CLSCTX_INPROC_SERVER, 
                         &IID_IWICImagingFactory,
                         (void**)&gal_state->wic_factory);
+  
+#if THREADING_ENABLED
+  gal_init_threads();
+#endif
 }
 
 internal void
 gal_destroy()
 {
+  
+#if THREADING_ENABLED
+  gal_destroy_threads();
+#endif
+  
   SAFE_RELEASE(gal_state->wic_factory);
   CoUninitialize();
   
@@ -293,14 +380,20 @@ gal_reset()
 internal void
 gal_load_image(u32 idx)
 {
-  GAL_Image img = gal_state->images[idx];
-  if(img.is_loaded == 0)
+  GAL_Image *img = &gal_state->images[idx];
+  if(img->is_loaded == 0 && img->is_processing == 0)
   {
-    img.texture = gal_image_from_file_raw(gal_state->arena, img.filename);
+#if THREADING_ENABLED
+    img->is_processing = 1;
+    gal_push_work(gal_state->thread_context->work_queue, idx, img->filename, 0);
+#else
+    img.texture = gal_image_from_file_raw(r_state->arena, img-?filename);
     R_Tex2D *tex2d = r_tex2d_from_handle(img.texture);
-    img.size = (Vec2){(f32)tex2d->width, (f32)tex2d->height};
-    img.is_loaded = 1;
-    gal_state->images[idx] = img;
+    img->size = (Vec2){(f32)tex2d->width, (f32)tex2d->height};
+    img->is_loaded = 1;
+    // TODO(nb): this is multithreaded only actually
+    img->is_processing = 0;
+#endif
   }
 }
 
@@ -365,6 +458,68 @@ gal_get_images_in_directory()
   FindClose(find_handle);
 }
 
+internal void *
+gal_wic_load(Arena *arena, IWICImagingFactory *factory, String8 filename, u32 *out_width, u32 *out_height)
+{
+  String16 str16 = str16_from_8(arena, filename);
+  
+  // nb: create decoder
+  IWICBitmapDecoder *decoder;
+  HRESULT hr = factory->lpVtbl->CreateDecoderFromFilename(factory,
+                                                          str16.str, 
+                                                          NULL, 
+                                                          GENERIC_READ, 
+                                                          WICDecodeMetadataCacheOnDemand, 
+                                                          &decoder);
+  if(FAILED(hr))
+  {
+    return NULL;
+  }
+  
+  // nb: get the first frame
+  IWICBitmapFrameDecode *frame;
+  decoder->lpVtbl->GetFrame(decoder, 0, &frame);
+  
+  // nb: convert to RGBA
+  IWICFormatConverter *converter;
+  factory->lpVtbl->CreateFormatConverter(factory, &converter);
+  converter->lpVtbl->Initialize(converter,
+                                (IWICBitmapSource*)frame,
+                                &GUID_WICPixelFormat32bppRGBA,
+                                WICBitmapDitherTypeNone,
+                                NULL,
+                                0.0f,
+                                WICBitmapPaletteTypeCustom);
+  
+  // nb: copy pixels to buffer
+  u32 width; 
+  u32 height;
+  converter->lpVtbl->GetSize(converter, &width, &height);
+  
+  UINT stride = width * 4; // 4 bytes per pixel (RGBA)
+  UINT buffer_size = stride * height;
+  
+  void *pixels = arena_push(arena, buffer_size);
+  converter->lpVtbl->CopyPixels(converter, 
+                                NULL,
+                                stride, 
+                                buffer_size, 
+                                (BYTE*)pixels);
+  
+  if(out_width)
+  {
+    *out_width = width;
+  }
+  if(out_height)
+  {
+    *out_height = height;
+  }
+  converter->lpVtbl->Release(converter);
+  frame->lpVtbl->Release(frame);
+  decoder->lpVtbl->Release(decoder);
+  return pixels;
+}
+
 // nb: returns the raw handle to the image
 internal R_Handle
 gal_image_from_file_raw(Arena *arena, String8 filename)
@@ -373,59 +528,15 @@ gal_image_from_file_raw(Arena *arena, String8 filename)
   HRESULT hr = S_OK;
   
   Temp temp = scratch_begin();
-  String16 str16 = str16_from_8(temp.arena, filename);
-  
-  // nb: create decoder
-  IWICBitmapDecoder *decoder;
-  hr = gal_state->wic_factory->lpVtbl->CreateDecoderFromFilename(gal_state->wic_factory,
-                                                                 str16.str, 
-                                                                 NULL, 
-                                                                 GENERIC_READ, 
-                                                                 WICDecodeMetadataCacheOnDemand, 
-                                                                 &decoder);
-  
-  if(FAILED(hr))
+  u32 width, height;
+  void *pixels = gal_wic_load(temp.arena, gal_state->wic_factory, filename, &width, &height);
+  if(!pixels)
   {
+    temp_end(temp);
     return r_handle_from_tex2d(&r_tex2d_nil);
   }
-  
-  
-  // nb: get the first frame
-  IWICBitmapFrameDecode *frame;
-  hr = decoder->lpVtbl->GetFrame(decoder, 0, &frame);
-  
-  // nb: convert to RGBA
-  IWICFormatConverter *converter;
-  hr = gal_state->wic_factory->lpVtbl->CreateFormatConverter(gal_state->wic_factory,
-                                                             &converter);
-  hr = converter->lpVtbl->Initialize(converter,
-                                     (IWICBitmapSource*)frame,
-                                     &GUID_WICPixelFormat32bppRGBA,
-                                     WICBitmapDitherTypeNone,
-                                     NULL,
-                                     0.0f,
-                                     WICBitmapPaletteTypeCustom);
-  
-  // nb: copy pixels to buffer
-  UINT width, height;
-  hr = converter->lpVtbl->GetSize(converter, &width, &height);
-  
-  UINT stride = width * 4; // 4 bytes per pixel (RGBA)
-  UINT buffer_size = stride * height;
-  
-  void *pixels = arena_push(temp.arena, buffer_size);
-  hr = converter->lpVtbl->CopyPixels(converter, 
-                                     NULL,
-                                     stride, 
-                                     buffer_size, 
-                                     (BYTE*)pixels);
-  
   R_Handle handle = r_tex2d_alloc(arena, width, height, pixels);
-  
   temp_end(temp);
-  converter->lpVtbl->Release(converter);
-  frame->lpVtbl->Release(frame);
-  decoder->lpVtbl->Release(decoder);
   
   return handle;
 }
@@ -438,15 +549,13 @@ gal_set_image(u32 idx)
     OutputDebugString("[Warning] gal_set_image(): Invalid image index given, defaulting to 0\n");
     idx = 0;
   }
-  gal_load_image(idx);
   gal_state->image_idx = idx;
-  
-  
+  gal_load_image(idx);
   
   // TODO(nb): load neighboring images
   
   // nb: right 
-  for(u32 i = 1; i <= 5; i++)
+  for(u32 i = 1; i <= GAL_NEIGHBOR_COUNT; i++)
   {
     u32 neighbor_idx = idx + i;
     if(neighbor_idx == gal_state->image_count)
@@ -459,7 +568,7 @@ gal_set_image(u32 idx)
   // nb: left
   if(idx > 0)
   {
-    for(u32 i = 1; i <= 5; i++)
+    for(u32 i = 1; i <= GAL_NEIGHBOR_COUNT; i++)
     {
       if(i > idx)
       {
@@ -469,7 +578,15 @@ gal_set_image(u32 idx)
       gal_load_image(neighbor_idx);
     }
   }
-  gal_reset();
+  
+  // NOTE(nb): we need to reset on every image swap but the first. As it stands, the main thread
+  // also calls gal_reset() in gal_poll_result because by the time this current
+  // function is called on program launch, threads have not been polled yet,
+  // so the program isn't aware of the image dimensions.
+  if(gal_state->images[idx].is_loaded)
+  {
+    gal_reset();
+  }
 }
 
 internal iVec2

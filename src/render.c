@@ -651,16 +651,15 @@ r_handle_from_tex2d(R_Tex2D *texture)
   return handle;
 }
 
-internal R_Handle
-r_tex2d_alloc(Arena *arena, u32 w, u32 h, u8 *data)
+internal R_Tex2D *
+r_get_first_free_tex2d(Arena *arena)
 {
-  // TODO(nb): will crash if sizeof(data) is not w*4
-  R_Tex2D *texture;
-  
   //- nb: see if there is a free texture
+  R_Tex2D *texture;
   texture = r_state->first_free_tex2d;
   if(!texture)
   {
+    // nb: no free textures, allocate one
     texture = arena_push(arena, sizeof(R_Tex2D));
   }
   else
@@ -671,6 +670,14 @@ r_tex2d_alloc(Arena *arena, u32 w, u32 h, u8 *data)
     texture->generation = gen;
   }
   texture->generation += 1;
+  return texture;
+}
+
+internal R_Handle
+r_tex2d_alloc(Arena *arena, u32 w, u32 h, u8 *data)
+{
+  // TODO(nb): will crash if sizeof(data) is not w*4
+  R_Tex2D *texture = r_get_first_free_tex2d(arena);
   
   D3D11_SUBRESOURCE_DATA initial_data_ = {0};
   D3D11_SUBRESOURCE_DATA *initial_data = 0;

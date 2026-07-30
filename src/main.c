@@ -464,7 +464,9 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       f_frame();
       gal_animate(p_delta);
       gal_draw();
-      
+#if THREADING_ENABLED
+      gal_poll_result(gal_state->thread_context->result_queue);
+#endif
       if(gal_state->image_count == 0)
       {
         f_draw_string(String("No images found in directory"), 0, 0, 0xffffffff);
@@ -473,20 +475,6 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       //- nb: Debug/test mode
       if(test_mode)
       {
-        
-        //- nb: draw arenas
-        {
-          f32 y = 20.0f;
-          f32 line_height = 20.0f;
-          u32 text_color = 0xffffffff;
-          debug_draw_arena_stat(r_state->arena,        "r_state->arena",        0, y, text_color); y += line_height;
-          debug_draw_arena_stat(f_state->arena,        "f_state->arena",        0, y, text_color); y += line_height;
-          debug_draw_arena_stat(f_state->frame_arena,  "f_state->frame_arena",  0, y, text_color); y += line_height;
-          debug_draw_arena_stat(gal_state->arena,      "gal_state->arena",      0, y, text_color); y += line_height;
-          
-          debug_draw_arena_stat(scratch_pool[0],      "scratch_pool[0]",      0, y, text_color); y += line_height;
-          debug_draw_arena_stat(scratch_pool[1],      "scratch_pool[1]",      0, y, text_color); y += line_height;
-        }
         
         //- nb: draw strings of images in folder
         {
@@ -526,6 +514,20 @@ int WINAPI wWinMain(HINSTANCE hInstance,
           
           len = sprintf_s(buff, 128, "fps: %.3f", current_fps);
           f_draw_string(((String8){buff, len}), 700, 80, 0xffffffff);
+        }
+        
+        //- nb: draw arenas
+        {
+          f32 y = 20.0f;
+          f32 line_height = 20.0f;
+          u32 text_color = 0xffffffff;
+          debug_draw_arena_stat(r_state->arena,        "r_state->arena",        0, y, text_color); y += line_height;
+          debug_draw_arena_stat(f_state->arena,        "f_state->arena",        0, y, text_color); y += line_height;
+          debug_draw_arena_stat(f_state->frame_arena,  "f_state->frame_arena",  0, y, text_color); y += line_height;
+          debug_draw_arena_stat(gal_state->arena,      "gal_state->arena",      0, y, text_color); y += line_height;
+          
+          debug_draw_arena_stat(scratch_pool[0],      "scratch_pool[0]",      0, y, text_color); y += line_height;
+          debug_draw_arena_stat(scratch_pool[1],      "scratch_pool[1]",      0, y, text_color); y += line_height;
         }
         
       }

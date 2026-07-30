@@ -5,10 +5,7 @@
 
 /*
 TODO(nb): 
-1. Need a variable like neightbor_depth to know how many neighbors to load at a time.
--  When this is done, I need to populate a list of neighbors to be sent off to separate
--  threads. ID3D11Device is thread-safe (NOT DeviceContext!!!).
--  Pass widht and height in ThreadWorkResult?
+1. If a thread is still busy when you shut down, program will hang. Figure out why.
 
 2. Need an eviction sytsem for images that no longer need to be loaded. Maybe this should
 -  should be slightly more lenient than the neighbor_depth used for loading? Let's say
@@ -23,11 +20,13 @@ TODO(nb):
 
 #include <wincodec.h>
 
-#define THREADING_ENABLED 0
+#define GAL_NEIGHBOR_COUNT 4
 
+#define THREADING_ENABLED 1
 #if THREADING_ENABLED
 #define GAL_THREAD_QUEUE_CAPACITY 256
 #define GAL_NUM_THREADS 4
+
 
 ////////////////////////////////
 //~ nb: Threading
@@ -43,6 +42,9 @@ typedef struct GAL_ThreadWorkResult GAL_ThreadWorkResult;
 struct GAL_ThreadWorkResult
 {
   u32                      idx;
+  
+  u32                      width;
+  u32                      height;
   ID3D11Texture2D          *texture;
   ID3D11ShaderResourceView *view;
 };
@@ -93,6 +95,7 @@ struct GAL_Image
   R_Handle          texture;
   Vec2              size;
   b32               is_loaded;
+  b32               is_processing; // so threads dont attempt to load the same image multiple times
 };
 
 typedef struct GAL_State GAL_State;
@@ -131,8 +134,8 @@ internal void gal_draw();
 internal void gal_animate();
 internal void gal_reset();
 
+internal void *gal_wic_load(Arena *arena, IWICImagingFactory *factory, String8 filename, u32 *out_width, u32 *out_height);
 internal R_Handle gal_image_from_file_raw(Arena *arena, String8 filename);
-
 
 internal void gal_load_image(u32 idx);
 internal void gal_get_images_in_directory();
