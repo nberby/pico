@@ -398,13 +398,27 @@ view_load_image(u32 idx)
       img->is_processing = 1;
     }
 #else
-    img.texture = view_image_from_file_raw(r_state->arena, img->filename);
-    R_Tex2D *tex2d = r_tex2d_from_handle(img.texture);
+    img->texture = view_image_from_file_raw(r_state->arena, img->filename);
+    R_Tex2D *tex2d = r_tex2d_from_handle(img->texture);
     img->size = (Vec2){(f32)tex2d->width, (f32)tex2d->height};
     img->is_loaded = 1;
     // TODO(nb): this is multithreaded only actually
     img->is_processing = 0;
 #endif
+  }
+}
+
+internal void
+view_unload_image(u32 idx)
+{
+  View_Image *img = &view_state->images[idx];
+  if(img->is_loaded == 1)
+  {
+    OutputDebugString("Unloading picture\n");
+    r_tex2d_release(img->texture);
+    img->texture = (R_Handle){0};
+    img->is_loaded = 0;
+    img->is_processing = 0;
   }
 }
 
@@ -555,39 +569,92 @@ view_image_from_file_raw(Arena *arena, String8 filename)
 internal void
 view_set_image(u32 idx)
 {
-  if(idx > view_state->image_count - 1)
+  if(view_state->image_count == 0)
+  {
+    return;
+  }
+  if(idx >= view_state->image_count)
   {
     OutputDebugString("[Warning] view_set_image(): Invalid image index given, defaulting to 0\n");
     idx = 0;
   }
+  
+  u32 prev_idx = view_state->image_idx;
+  
   view_state->image_idx = idx;
   view_load_image(idx);
   
-  // TODO(nb): load neighboring images
+  ////////////////////////////////
+  //- nb: Evict images 
+  // Unload images that are enough away to be of interest.
   
-  // nb: right 
-  for(u32 i = 1; i <= VIEW_NEIGHBOR_COUNT; i++)
+  // nb: clean up left side: [0, idx - VIEW_KEEP_COUNT)
+  if(idx > VIEW_KEEP_COUNT)
   {
-    u32 neighbor_idx = idx + i;
-    if(neighbor_idx == view_state->image_count)
+    u32 evict_end = idx - VIEW_KEEP_COUNT;
+    
+    // nb: determine how far back we need to sweep
+    u32 evict_start;
+    if(prev_idx > VIEW_KEEP_COUNT && prev_idx - VIEW_KEEP_COUNT < evict_end)
     {
-      break;
+      evict_start = prev_idx - VIEW_KEEP_COUNT;
     }
+    else
+    {
+      if(evict_end > VIEW_NEIGHBOR_COUNT)
+      {
+        evict_start = evict_end - VIEW_KEEP_COUNT;
+      }
+      else
+      {
+        evict_start = 0;
+      }
+    }
+    
+    for (u32 i = evict_start; i < evict_end; i++)
+    {
+      view_unload_image(i);
+    }
+  }
+  
+  // nb: clean up right side: (idx + VIEW_KEEP_COUNT, image_count)
+  u32 evict_right_start = idx + VIEW_KEEP_COUNT + 1;
+  if(evict_right_start < view_state->image_count)
+  {
+    u32 evict_right_end = evict_right_start + VIEW_NEIGHBOR_COUNT + 1;
+    if(evict_right_end > view_state->image_count)
+    {
+      evict_right_end = view_state->image_count;
+    }
+    
+    for(u32 i = evict_right_start; i < evict_right_end; i++)
+    {
+      view_unload_image(i);
+    }
+  }
+  
+  ////////////////////////////////
+  //- nb: Load images
+  // Load the current index as well as neighboring images.
+  view_load_image(idx);
+  
+  // nb: load right neighbors: [idx + 1, min(idx + VIEW_NEIGHBOR_COUNT, image_count - 1)]
+  u32 right_max = idx + VIEW_NEIGHBOR_COUNT;
+  if(right_max >= view_state->image_count)
+  {
+    right_max = view_state->image_count - 1;
+  }
+  
+  for(u32 neighbor_idx = idx + 1; neighbor_idx <= right_max; neighbor_idx++)
+  {
     view_load_image(neighbor_idx);
   }
   
-  // nb: left
-  if(idx > 0)
+  // nb: load left neighbors: [max(0, idx - VIEW_NEIGHBOR_COUNT), idx - 1]
+  u32 left_min = (idx > VIEW_NEIGHBOR_COUNT) ? (idx - VIEW_NEIGHBOR_COUNT) : 0;
+  for(u32 neighbor_idx = left_min; neighbor_idx < idx; neighbor_idx++)
   {
-    for(u32 i = 1; i <= VIEW_NEIGHBOR_COUNT; i++)
-    {
-      if(i > idx)
-      {
-        break;
-      }
-      u32 neighbor_idx = idx - i;
-      view_load_image(neighbor_idx);
-    }
+    view_load_image(neighbor_idx);
   }
   
   // NOTE(nb): we need to reset on every image swap but the first. As it stands, the main thread

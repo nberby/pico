@@ -7,7 +7,7 @@
 1. Need an eviction sytsem for images that no longer need to be loaded. Maybe this should
 -  should be slightly more lenient than the neighbor_depth used for loading? Let's say
 -  I load the 3 closest pictures to the current cursor, but only start evicting images
--  that are further than 5 from the cursor? Something like that.
+-  that are further than 3*2 from the cursor? Something like that.
 
 2. Overflow buffer: If the queue is full, add to a linked list.
 -  After polling, read the list and add to the queue. This ensures
@@ -21,12 +21,13 @@
 
 #include <wincodec.h>
 
-#define VIEW_NEIGHBOR_COUNT 5
+#define VIEW_NEIGHBOR_COUNT  5
+#define VIEW_KEEP_COUNT      VIEW_NEIGHBOR_COUNT * 3
 
-#define THREADING_ENABLED 1
+#define THREADING_ENABLED          0
 #if THREADING_ENABLED
 #define VIEW_THREAD_QUEUE_CAPACITY 128
-#define VIEW_NUM_THREADS 4
+#define VIEW_NUM_THREADS           4
 
 
 ////////////////////////////////
@@ -139,6 +140,7 @@ internal void *view_wic_load(Arena *arena, IWICImagingFactory *factory, String8 
 internal R_Handle view_image_from_file_raw(Arena *arena, String8 filename);
 
 internal void view_load_image(u32 idx);
+internal void view_unload_image(u32 idx);
 internal void view_get_images_in_directory();
 // nb: sets the active image 
 internal void view_set_image(u32 idx);
