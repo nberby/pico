@@ -1,7 +1,7 @@
 /* date = July 20th 2026 8:00 am */
 
-#ifndef GALLERY_H
-#define GALLERY_H
+#ifndef VIEW_H
+#define VIEW_H
 
 /*
 TODO(nb): 
@@ -20,26 +20,26 @@ TODO(nb):
 
 #include <wincodec.h>
 
-#define GAL_NEIGHBOR_COUNT 4
+#define VIEW_NEIGHBOR_COUNT 4
 
 #define THREADING_ENABLED 1
 #if THREADING_ENABLED
-#define GAL_THREAD_QUEUE_CAPACITY 256
-#define GAL_NUM_THREADS 4
+#define VIEW_THREAD_QUEUE_CAPACITY 256
+#define VIEW_NUM_THREADS 4
 
 
 ////////////////////////////////
 //~ nb: Threading
-typedef struct GAL_ThreadWorkItem GAL_ThreadWorkItem;
-struct GAL_ThreadWorkItem
+typedef struct View_ThreadWorkItem View_ThreadWorkItem;
+struct View_ThreadWorkItem
 {
   u32     idx;
   b32     should_kill;
   String8 filename;
 };
 
-typedef struct GAL_ThreadWorkResult GAL_ThreadWorkResult;
-struct GAL_ThreadWorkResult
+typedef struct View_ThreadWorkResult View_ThreadWorkResult;
+struct View_ThreadWorkResult
 {
   u32                      idx;
   
@@ -49,10 +49,10 @@ struct GAL_ThreadWorkResult
   ID3D11ShaderResourceView *view;
 };
 
-typedef struct GAL_ThreadWorkQueue GAL_ThreadWorkQueue;
-struct GAL_ThreadWorkQueue
+typedef struct View_ThreadWorkQueue View_ThreadWorkQueue;
+struct View_ThreadWorkQueue
 {
-  GAL_ThreadWorkItem items[GAL_THREAD_QUEUE_CAPACITY];
+  View_ThreadWorkItem items[VIEW_THREAD_QUEUE_CAPACITY];
   CRITICAL_SECTION critical_section;
   HANDLE semaphore;
   //__declspec(align(64)) 
@@ -61,10 +61,10 @@ struct GAL_ThreadWorkQueue
   u32 head;
 };
 
-typedef struct GAL_ThreadResultQueue GAL_ThreadResultQueue;
-struct GAL_ThreadResultQueue
+typedef struct View_ThreadResultQueue View_ThreadResultQueue;
+struct View_ThreadResultQueue
 {
-  GAL_ThreadWorkResult items[GAL_THREAD_QUEUE_CAPACITY];
+  View_ThreadWorkResult items[VIEW_THREAD_QUEUE_CAPACITY];
   CRITICAL_SECTION critical_section;
   //__declspec(align(64)) 
   u32 head;
@@ -72,24 +72,24 @@ struct GAL_ThreadResultQueue
   u32 tail;
 };
 
-typedef struct GAL_ThreadContext GAL_ThreadContext;
-struct GAL_ThreadContext
+typedef struct View_ThreadContext View_ThreadContext;
+struct View_ThreadContext
 {
-  GAL_ThreadWorkQueue   *work_queue;
-  GAL_ThreadResultQueue *result_queue;
+  View_ThreadWorkQueue   *work_queue;
+  View_ThreadResultQueue *result_queue;
   ID3D11Device3         *device;
 };
 
-void gal_init_threads();
-void gal_destroy_threads();
-DWORD WINAPI gal_thread_proc(LPVOID *param);
-void gal_push_work(GAL_ThreadWorkQueue *queue, u32 idx, String8 filename, b32 should_kill);
-void gal_poll_result(GAL_ThreadResultQueue *queue);
-#endif
+void view_init_threads();
+void view_destroy_threads();
+DWORD WINAPI view_thread_proc(LPVOID *param);
+void view_push_work(View_ThreadWorkQueue *queue, u32 idx, String8 filename, b32 should_kill);
+void view_poll_result(View_ThreadResultQueue *queue);
+#endif //THREADING_ENABLED
 
 ////////////////////////////////
-typedef struct GAL_Image GAL_Image;
-struct GAL_Image
+typedef struct View_Image View_Image;
+struct View_Image
 {
   String8           filename;
   R_Handle          texture;
@@ -98,23 +98,23 @@ struct GAL_Image
   b32               is_processing; // so threads dont attempt to load the same image multiple times
 };
 
-typedef struct GAL_State GAL_State;
-struct GAL_State
+typedef struct View_State View_State;
+struct View_State
 {
   Arena              *arena;
   IWICImagingFactory *wic_factory;
   
   //- nb: scene context
   //String8List        file_list;
-  GAL_Image          *images;
+  View_Image          *images;
   u32                image_count;
   u32                image_idx;
   
 #if THREADING_ENABLED
   //- nb: threading
-  GAL_ThreadContext     *thread_context;
-  GAL_ThreadWorkQueue   thread_work_queue;
-  GAL_ThreadResultQueue thread_result_queue;
+  View_ThreadContext     *thread_context;
+  View_ThreadWorkQueue   thread_work_queue;
+  View_ThreadResultQueue thread_result_queue;
 #endif
   
   //- nb: display data
@@ -128,29 +128,29 @@ struct GAL_State
 
 // TODO(nb): a cleanup function for when loading a different folder than theone the process spawned in
 
-internal void gal_init();
-internal void gal_destroy();
-internal void gal_draw();
-internal void gal_animate();
-internal void gal_reset();
+internal void view_init();
+internal void view_destroy();
+internal void view_draw();
+internal void view_animate();
+internal void view_reset();
 
-internal void *gal_wic_load(Arena *arena, IWICImagingFactory *factory, String8 filename, u32 *out_width, u32 *out_height);
-internal R_Handle gal_image_from_file_raw(Arena *arena, String8 filename);
+internal void *view_wic_load(Arena *arena, IWICImagingFactory *factory, String8 filename, u32 *out_width, u32 *out_height);
+internal R_Handle view_image_from_file_raw(Arena *arena, String8 filename);
 
-internal void gal_load_image(u32 idx);
-internal void gal_get_images_in_directory();
+internal void view_load_image(u32 idx);
+internal void view_get_images_in_directory();
 // nb: sets the active image 
-internal void gal_set_image(u32 idx);
-internal iVec2 gal_get_image_size(GAL_Image *image);
-internal GAL_Image *gal_get_current_image();
+internal void view_set_image(u32 idx);
+internal iVec2 view_get_image_size(View_Image *image);
+internal View_Image *view_get_current_image();
 
-internal void gal_image_next();
-internal void gal_image_previous();
+internal void view_image_next();
+internal void view_image_previous();
 
 // TODO(nb): better interface for these
-internal void gal_zoom(i16 delta, iVec2 anchor);
-internal void gal_pan(Vec2 vel);
+internal void view_zoom(i16 delta, iVec2 anchor);
+internal void view_pan(Vec2 vel);
 
-global GAL_State *gal_state = 0;
+global View_State *view_state = 0;
 
-#endif //GALLERY_H
+#endif //VIEW_H

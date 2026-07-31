@@ -277,7 +277,7 @@ f_atlas_alloc()
 internal F_GlyphNode *
 f_get_glyph(u32 codepoint)
 {
-  u32 bucket_idx = codepoint & (F_GLYPH_MAP_SIZE - 1);
+  u32 bucket_idx = IndexMask(codepoint, F_GLYPH_MAP_SIZE);
   F_GlyphNode *node = f_state->glyph_map[bucket_idx];
   while(node != NULL)
   {
@@ -293,7 +293,7 @@ f_get_glyph(u32 codepoint)
 internal F_GlyphNode *
 f_insert_or_get_glyph(u32 codepoint, BOOL *inserted)
 {
-  u32 bucket_idx = codepoint & (F_GLYPH_MAP_SIZE - 1);
+  u32 bucket_idx = IndexMask(codepoint, F_GLYPH_MAP_SIZE);
   F_GlyphNode **curr = &f_state->glyph_map[bucket_idx];
   
   // nb: if bucket is not empty, traverse it

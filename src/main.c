@@ -32,6 +32,7 @@ typedef i32         b32;
 #define ArraySize(s) sizeof(s) / sizeof(s[0])
 
 #define AlignPow2(pos, align) (((pos) + (align) - 1) & ~((align) - 1))
+#define IndexMask(index, capacity) ((index) & ((capacity) - 1))
 #define Min(A,B) (((A)<(B))?(A):(B))
 #define Max(A,B) (((A)>(B))?(A):(B))
 #define ClampTop(A,X) Min(A,X)
@@ -49,8 +50,9 @@ global int test_mode = 0;
 
 ////////////////////////////////
 //~ nb: Scratch functions
+// TODO(nb): make thread local and use for multithreading?
 #define SCRATCH_POOL_SIZE 2
-global __declspec(thread) Arena *scratch_pool[SCRATCH_POOL_SIZE]; 
+global Arena *scratch_pool[SCRATCH_POOL_SIZE]; 
 
 // Pass a conflict arena
 internal Temp
@@ -102,7 +104,7 @@ scratch_end(Temp temp)
 //~ nb: Module includes
 #include "render.c"
 #include "font.c"
-#include "gallery.c"
+#include "view.c"
 
 // TODO(nb): Get rid of this, or streamline it
 internal void
@@ -166,11 +168,11 @@ LRESULT CALLBACK WndProc(HWND hwnd,
       }
       else if(wParam == VK_RIGHT)
       {
-        gal_image_next();
+        view_image_next();
       }
       else if(wParam == VK_LEFT)
       {
-        gal_image_previous();
+        view_image_previous();
       }
       else if(wParam == VK_PRIOR)
       { 
@@ -182,7 +184,7 @@ LRESULT CALLBACK WndProc(HWND hwnd,
           mouse_pt.x,
           mouse_pt.y
         };
-        gal_zoom(1, pos);
+        view_zoom(1, pos);
       }
       else if(wParam == VK_NEXT)
       {
@@ -194,11 +196,11 @@ LRESULT CALLBACK WndProc(HWND hwnd,
           mouse_pt.x,
           mouse_pt.y
         };
-        gal_zoom(-1, pos);
+        view_zoom(-1, pos);
       }
       else if(wParam == 'R')
       {
-        gal_reset();
+        view_reset();
       }
       else if(wParam == 'L')
       {
@@ -210,19 +212,19 @@ LRESULT CALLBACK WndProc(HWND hwnd,
       }
       else if(wParam == 'W')
       {
-        gal_pan((Vec2){0, 100.0});
+        view_pan((Vec2){0, 100.0});
       }
       else if(wParam == 'A')
       {
-        gal_pan((Vec2){100.0, 0});
+        view_pan((Vec2){100.0, 0});
       }
       else if(wParam == 'S')
       {
-        gal_pan((Vec2){0, -100.0});
+        view_pan((Vec2){0, -100.0});
       }
       else if(wParam == 'D')
       {
-        gal_pan((Vec2){-100.0, 0});
+        view_pan((Vec2){-100.0, 0});
       }
       
     }
@@ -263,7 +265,7 @@ LRESULT CALLBACK WndProc(HWND hwnd,
         mouse_pt.x,
         mouse_pt.y
       };
-      gal_zoom(delta, pos);
+      view_zoom(delta, pos);
     }
     break;
     
@@ -284,10 +286,10 @@ LRESULT CALLBACK WndProc(HWND hwnd,
           current_pos.y - pan_pos.y
         };
         
-        gal_state->current_offset.x += (f32)delta.x;
-        gal_state->current_offset.y += (f32)delta.y;
-        gal_state->target_offset.x += (f32)delta.x;
-        gal_state->target_offset.y += (f32)delta.y;
+        view_state->current_offset.x += (f32)delta.x;
+        view_state->current_offset.y += (f32)delta.y;
+        view_state->target_offset.x += (f32)delta.x;
+        view_state->target_offset.y += (f32)delta.y;
         
         
         pan_pos = current_pos;
@@ -414,7 +416,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
     //- nb: subsystem inits
     r_init();
     f_init();
-    gal_init();
+    view_init();
     ////////////////////////////////
     r_set_window(hwnd, 976, 680);
     // NOTE(nb): ShowWindow() issues a WM_SIZE event, which will create size dependant resources for us 
@@ -437,10 +439,10 @@ int WINAPI wWinMain(HINSTANCE hInstance,
   f64 current_fps       = 0.0;
   ////////////////////////////////
   
-  gal_get_images_in_directory();
+  view_get_images_in_directory();
   
   // TODO(nb): set to the image opened by the program
-  gal_set_image(4);
+  view_set_image(4);
   
   //- nb: message loop
   MSG msg = {0};
@@ -462,12 +464,12 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       ////////////////////////////////
       
       f_frame();
-      gal_animate(p_delta);
-      gal_draw();
+      view_animate(p_delta);
+      view_draw();
 #if THREADING_ENABLED
-      gal_poll_result(gal_state->thread_context->result_queue);
+      view_poll_result(view_state->thread_context->result_queue);
 #endif
-      if(gal_state->image_count == 0)
+      if(view_state->image_count == 0)
       {
         f_draw_string(String("No images found in directory"), 0, 0, 0xffffffff);
       }
@@ -479,9 +481,9 @@ int WINAPI wWinMain(HINSTANCE hInstance,
         //- nb: draw strings of images in folder
         {
           u32 ih = 140;;
-          for(u32 idx = 0; idx < gal_state->image_count; idx++)
+          for(u32 idx = 0; idx < view_state->image_count; idx++)
           {
-            GAL_Image img = gal_state->images[idx];
+            View_Image img = view_state->images[idx];
             f_draw_string(img.filename, 0, (f32)ih, 0xffffffff);
             
             if(img.is_loaded != 0)
@@ -490,7 +492,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
             }
             ih+=20;
           }
-          f_draw_string(String("CURRENT"), 160, (f32)gal_state->image_idx * 20 + 140, 0xff2f5fff);
+          f_draw_string(String("CURRENT"), 160, (f32)view_state->image_idx * 20 + 140, 0xff2f5fff);
         }
         
         //- nb: draw font atlases
@@ -503,7 +505,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
         
         //- nb: draw frame time
         {
-          if(gal_state->is_animating)
+          if(view_state->is_animating)
           {
             f_draw_string(String("Animating"), 700, 40, 0xff0000FF);
           }
@@ -524,7 +526,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
           debug_draw_arena_stat(r_state->arena,        "r_state->arena",        0, y, text_color); y += line_height;
           debug_draw_arena_stat(f_state->arena,        "f_state->arena",        0, y, text_color); y += line_height;
           debug_draw_arena_stat(f_state->frame_arena,  "f_state->frame_arena",  0, y, text_color); y += line_height;
-          debug_draw_arena_stat(gal_state->arena,      "gal_state->arena",      0, y, text_color); y += line_height;
+          debug_draw_arena_stat(view_state->arena,      "view_state->arena",      0, y, text_color); y += line_height;
           
           debug_draw_arena_stat(scratch_pool[0],      "scratch_pool[0]",      0, y, text_color); y += line_height;
           debug_draw_arena_stat(scratch_pool[1],      "scratch_pool[1]",      0, y, text_color); y += line_height;
@@ -538,7 +540,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       ////////////////////////////////
       
       //- nb: calculate frame time
-      if(!gal_state->is_animating)
+      if(!view_state->is_animating)
       {
         WaitMessage();
         QueryPerformanceCounter(&p_frame_start);
@@ -552,7 +554,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       {
         p_delta = 1.0 / 60.0;
       }
-      if(gal_state->is_animating)
+      if(view_state->is_animating)
       {
         fps_frame_count++;
         fps_counter_timer += p_delta;
@@ -568,7 +570,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
   arena_release(scratch_pool[0]);
   arena_release(scratch_pool[1]);
   
-  gal_destroy();
+  view_destroy();
   f_destroy();
   r_destroy();
   return 0;
