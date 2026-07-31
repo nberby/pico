@@ -673,12 +673,14 @@ r_get_first_free_tex2d(Arena *arena)
   return texture;
 }
 
-internal R_Handle
-r_tex2d_alloc(Arena *arena, u32 w, u32 h, u8 *data)
+internal void
+r_create_gpu_texture(ID3D11Device3 *device,
+                     u32 width, 
+                     u32 height, 
+                     u8 *data, 
+                     ID3D11Texture2D **texture,
+                     ID3D11ShaderResourceView **view)
 {
-  // TODO(nb): will crash if sizeof(data) is not w*4
-  R_Tex2D *texture = r_get_first_free_tex2d(arena);
-  
   D3D11_SUBRESOURCE_DATA initial_data_ = {0};
   D3D11_SUBRESOURCE_DATA *initial_data = 0;
   if(data != 0)
@@ -686,7 +688,7 @@ r_tex2d_alloc(Arena *arena, u32 w, u32 h, u8 *data)
     initial_data = &initial_data_;
     initial_data->pSysMem = data;
     // TODO(nb): figure out how the heck pitch works, why w*4?
-    initial_data->SysMemPitch = w * 4;
+    initial_data->SysMemPitch = width * 4;
     // TODO(nb): more formats?
     //initial_data->SysMemPitch = r_tex2d_format_bytes_per_pixel_table[format] * size.x;
   }
@@ -694,8 +696,8 @@ r_tex2d_alloc(Arena *arena, u32 w, u32 h, u8 *data)
   //- nb: create texture
   D3D11_TEXTURE2D_DESC texture_desc = {0};
   {
-    texture_desc.Width              = w;
-    texture_desc.Height             = h;
+    texture_desc.Width              = width;
+    texture_desc.Height             = height;
     texture_desc.MipLevels          = 1;
     texture_desc.ArraySize          = 1;
     texture_desc.Format             = DXGI_FORMAT_R8G8B8A8_UNORM;
@@ -704,15 +706,23 @@ r_tex2d_alloc(Arena *arena, u32 w, u32 h, u8 *data)
     texture_desc.BindFlags          = D3D11_BIND_SHADER_RESOURCE;
   }
   
-  r_state->device->lpVtbl->CreateTexture2D(r_state->device, &texture_desc, initial_data, &texture->texture);
-  r_state->device->lpVtbl->CreateShaderResourceView(r_state->device, 
-                                                    (ID3D11Resource *)texture->texture, 
-                                                    0, 
-                                                    &texture->view);
+  device->lpVtbl->CreateTexture2D(device, &texture_desc, initial_data, texture);
+  device->lpVtbl->CreateShaderResourceView(device, 
+                                           (ID3D11Resource *)*texture, 
+                                           0, 
+                                           view);
+}
+
+internal R_Handle
+r_tex2d_alloc(Arena *arena, u32 width, u32 height, u8 *data)
+{
+  // TODO(nb): will crash if sizeof(data) is not w*4
+  R_Tex2D *texture = r_get_first_free_tex2d(arena);
+  r_create_gpu_texture(r_state->device, width, height, data, &texture->texture, &texture->view);
   
   // TODO(nb): add more info: format, resource kind etc
-  texture->width = w;
-  texture->height = h;
+  texture->width = width;
+  texture->height = height;
   
   R_Handle handle = r_handle_from_tex2d(texture);
   return handle;

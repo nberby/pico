@@ -24,7 +24,7 @@
 #define VIEW_NEIGHBOR_COUNT  5
 #define VIEW_KEEP_COUNT      VIEW_NEIGHBOR_COUNT * 3
 
-#define THREADING_ENABLED          0
+#define THREADING_ENABLED          1
 #if THREADING_ENABLED
 #define VIEW_THREAD_QUEUE_CAPACITY 128
 #define VIEW_NUM_THREADS           4
@@ -136,8 +136,7 @@ internal void view_draw();
 internal void view_animate();
 internal void view_reset();
 
-internal void *view_wic_load(Arena *arena, IWICImagingFactory *factory, String8 filename, u32 *out_width, u32 *out_height);
-internal R_Handle view_image_from_file_raw(Arena *arena, String8 filename);
+internal void *view_load_file(Arena *arena, IWICImagingFactory *factory, String8 filename, u32 *out_width, u32 *out_height);
 
 internal void view_load_image(u32 idx);
 internal void view_unload_image(u32 idx);

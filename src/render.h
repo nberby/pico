@@ -107,6 +107,8 @@ internal void r_clear(const float *color);
 internal void r_present();
 
 internal R_Tex2D *r_get_first_free_tex2d();
+internal void r_create_gpu_texture(ID3D11Device3 *device, u32 width, u32 height, u8 *data,
+                                   ID3D11Texture2D **texture, ID3D11ShaderResourceView **view);
 internal R_Handle r_tex2d_alloc(Arena *arena, u32 w, u32 h, u8 *data);
 internal void r_tex2d_release(R_Handle handle);
 internal void r_tex2d_update_subregion(R_Handle, u32 x, u32 y, u32 w, u32 h, void *data);

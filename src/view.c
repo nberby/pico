@@ -121,40 +121,12 @@ view_thread_proc(LPVOID *param)
     result.idx = item.idx;
     
     ////////////////////////////////
+    //- nb: load image and set data
     String16 str16 = str16_from_8(local_arena, item.filename);
     u32 width;
     u32 height;
-    void *pixels = view_wic_load(local_arena, local_wic_factory, item.filename, &width, &height);
-    
-    D3D11_SUBRESOURCE_DATA initial_data = {0};
-    {
-      initial_data.pSysMem = pixels;
-      initial_data.SysMemPitch = width * 4;
-      // TODO(nb): more formats?
-      //initial_data->SysMemPitch = r_tex2d_format_bytes_per_pixel_table[format] * size.x;
-    }
-    
-    //- nb: create texture
-    D3D11_TEXTURE2D_DESC texture_desc = {0};
-    {
-      texture_desc.Width              = width;
-      texture_desc.Height             = height;
-      texture_desc.MipLevels          = 1;
-      texture_desc.ArraySize          = 1;
-      texture_desc.Format             = DXGI_FORMAT_R8G8B8A8_UNORM;
-      texture_desc.SampleDesc.Count   = 1;
-      texture_desc.Usage              = D3D11_USAGE_DEFAULT;
-      texture_desc.BindFlags          = D3D11_BIND_SHADER_RESOURCE;
-    }
-    
-    ctx->device->lpVtbl->CreateTexture2D(ctx->device, &texture_desc, &initial_data, &result.texture);
-    ctx->device->lpVtbl->CreateShaderResourceView(ctx->device, 
-                                                  (ID3D11Resource *)result.texture, 
-                                                  0, 
-                                                  &result.view);
-    
-    // TODO(nb): add more info: format, resource kind etc
-    
+    u8 *pixels = view_load_file(local_arena, local_wic_factory, item.filename, &width, &height);
+    r_create_gpu_texture(ctx->device, width, height, pixels, &result.texture, &result.view);
     result.width = width;
     result.height = height;
     ////////////////////////////////
@@ -398,9 +370,18 @@ view_load_image(u32 idx)
       img->is_processing = 1;
     }
 #else
-    img->texture = view_image_from_file_raw(r_state->arena, img->filename);
-    R_Tex2D *tex2d = r_tex2d_from_handle(img->texture);
-    img->size = (Vec2){(f32)tex2d->width, (f32)tex2d->height};
+    Temp temp = scratch_begin();
+    u32 width;
+    u32 height;
+    void *pixels = view_load_file(temp.arena, 
+                                  view_state->wic_factory, 
+                                  img->filename,
+                                  &width,
+                                  &height);
+    R_Handle texture = r_tex2d_alloc(r_state->arena, width, height, pixels);
+    temp_end(temp);
+    img->texture = texture;
+    img->size = (Vec2){(f32)width, (f32)height};
     img->is_loaded = 1;
     // TODO(nb): this is multithreaded only actually
     img->is_processing = 0;
@@ -414,7 +395,6 @@ view_unload_image(u32 idx)
   View_Image *img = &view_state->images[idx];
   if(img->is_loaded == 1)
   {
-    OutputDebugString("Unloading picture\n");
     r_tex2d_release(img->texture);
     img->texture = (R_Handle){0};
     img->is_loaded = 0;
@@ -484,7 +464,7 @@ view_get_images_in_directory()
 }
 
 internal void *
-view_wic_load(Arena *arena, IWICImagingFactory *factory, String8 filename, u32 *out_width, u32 *out_height)
+view_load_file(Arena *arena, IWICImagingFactory *factory, String8 filename, u32 *out_width, u32 *out_height)
 {
   String16 str16 = str16_from_8(arena, filename);
   
@@ -530,7 +510,6 @@ view_wic_load(Arena *arena, IWICImagingFactory *factory, String8 filename, u32 *
                                 stride, 
                                 buffer_size, 
                                 (BYTE*)pixels);
-  
   if(out_width)
   {
     *out_width = width;
@@ -543,27 +522,6 @@ view_wic_load(Arena *arena, IWICImagingFactory *factory, String8 filename, u32 *
   frame->lpVtbl->Release(frame);
   decoder->lpVtbl->Release(decoder);
   return pixels;
-}
-
-// nb: returns the raw handle to the image
-internal R_Handle
-view_image_from_file_raw(Arena *arena, String8 filename)
-{
-  // TODO(nb): error checking
-  HRESULT hr = S_OK;
-  
-  Temp temp = scratch_begin();
-  u32 width, height;
-  void *pixels = view_wic_load(temp.arena, view_state->wic_factory, filename, &width, &height);
-  if(!pixels)
-  {
-    temp_end(temp);
-    return r_handle_from_tex2d(&r_tex2d_nil);
-  }
-  R_Handle handle = r_tex2d_alloc(arena, width, height, pixels);
-  temp_end(temp);
-  
-  return handle;
 }
 
 internal void
