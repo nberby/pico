@@ -3,14 +3,15 @@
 #ifndef VIEW_H
 #define VIEW_H
 
-/*
-TODO(nb): 
-1. If a thread is still busy when you shut down, program will hang. Figure out why.
-
-2. Need an eviction sytsem for images that no longer need to be loaded. Maybe this should
+/*TODO(nb):
+1. Need an eviction sytsem for images that no longer need to be loaded. Maybe this should
 -  should be slightly more lenient than the neighbor_depth used for loading? Let's say
 -  I load the 3 closest pictures to the current cursor, but only start evicting images
 -  that are further than 5 from the cursor? Something like that.
+
+2. Overflow buffer: If the queue is full, add to a linked list.
+-  After polling, read the list and add to the queue. This ensures
+ -  that even if the queue is small/full, iamge loading logic does not halt.
 
 3. Read from argv, find the picture index in the current directory and display that first.
 -  If we we this, pico can finally be uesd as a normal image viewer. 
