@@ -23,10 +23,10 @@ set SANE_WARNINGS=-wd4201 -wd4200 -wd4189
 set SCHIZO_WARNINGS=-wd4201 -wd4200
 
 if "%RELEASE%"=="1" (
-  cl ..\src\main.c /Fepico2.exe %SANE_WARNINGS% /nologo /W4 /WX /WX /GR- /EHa /arch:AVX2 -O2
+  cl ..\src\main.c ..\res\app_icon.res /Fepico2.exe %SANE_WARNINGS% /nologo /W4 /WX /WX /GR- /EHa /arch:AVX2 -O2
   echo Building release
 ) else (
-  cl ..\src\main.c /Fepico.exe %SANE_WARNINGS% /nologo /W4 /WX /FC /Zi /GR- /EHa- /D_DEBUG
+  cl ..\src\main.c ..\res\app_icon.res /Fepico.exe %SANE_WARNINGS% /nologo /W4 /WX /FC /Zi /GR- /EHa- /D_DEBUG
 )
 
 popd

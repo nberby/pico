@@ -1,8 +1,11 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <windowsx.h>
+#include <dwmapi.h> // custom border
+
 #pragma comment(lib, "user32")
 #pragma comment(lib, "ole32")
+#pragma comment(lib, "dwmapi")
 
 #include <intrin.h>
 #define Assert(cond) do{ if(!(cond)) __debugbreak(); } while(0)
@@ -394,6 +397,9 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       wc.lpszClassName = class_name;
     }
     
+    wc.hIcon   = LoadIcon(hInstance, MAKEINTRESOURCE(101)); // Taskbar & Alt+Tab (32x32 or 48x48)
+    wc.hIconSm = LoadIcon(hInstance, MAKEINTRESOURCE(101)); // Window top-left corner (16x16)
+    
     RegisterClassEx(&wc);
     
     //SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -411,6 +417,9 @@ int WINAPI wWinMain(HINSTANCE hInstance,
                                hInstance,
                                NULL);
     
+    // nb: dwmapi custom border color
+    COLORREF captionColor = RGB(20, 20, 20); 
+    DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, &captionColor, sizeof(captionColor));
     ////////////////////////////////
     
     //- nb: subsystem inits

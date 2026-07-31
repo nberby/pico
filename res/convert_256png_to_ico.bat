@@ -1,0 +1,1 @@
+ffmpeg -i icon_256.png -filter_complex "[0:v]scale=16:16[v16]; [0:v]scale=32:32[v32]; [0:v]scale=48:48[v48]; [0:v]scale=256:256[v256]" -map "[v16]" -map "[v32]" -map "[v48]" -map "[v256]" -c:v png app_icon.ico
