@@ -20,11 +20,11 @@ TODO(nb):
 
 #include <wincodec.h>
 
-#define VIEW_NEIGHBOR_COUNT 4
+#define VIEW_NEIGHBOR_COUNT 5
 
 #define THREADING_ENABLED 1
 #if THREADING_ENABLED
-#define VIEW_THREAD_QUEUE_CAPACITY 256
+#define VIEW_THREAD_QUEUE_CAPACITY 128
 #define VIEW_NUM_THREADS 4
 
 
@@ -33,20 +33,20 @@ TODO(nb):
 typedef struct View_ThreadWorkItem View_ThreadWorkItem;
 struct View_ThreadWorkItem
 {
+  String8 filename;
   u32     idx;
   b32     should_kill;
-  String8 filename;
 };
 
 typedef struct View_ThreadWorkResult View_ThreadWorkResult;
 struct View_ThreadWorkResult
 {
-  u32                      idx;
-  
-  u32                      width;
-  u32                      height;
   ID3D11Texture2D          *texture;
   ID3D11ShaderResourceView *view;
+  
+  u32                      idx;
+  u32                      width;
+  u32                      height;
 };
 
 typedef struct View_ThreadWorkQueue View_ThreadWorkQueue;
@@ -83,7 +83,7 @@ struct View_ThreadContext
 void view_init_threads();
 void view_destroy_threads();
 DWORD WINAPI view_thread_proc(LPVOID *param);
-void view_push_work(View_ThreadWorkQueue *queue, u32 idx, String8 filename, b32 should_kill);
+b32 view_push_work(View_ThreadWorkQueue *queue, u32 idx, String8 filename, b32 should_kill);
 void view_poll_result(View_ThreadResultQueue *queue);
 #endif //THREADING_ENABLED
 

@@ -6,13 +6,16 @@
 //~ nb:Threading
 
 #if THREADING_ENABLED
-static __declspec(thread) Arena *local_arena = 0;
-static __declspec(thread) IWICImagingFactory *local_wic_factory = 0;
-static HANDLE threads[VIEW_NUM_THREADS];
+global __declspec(thread) Arena *local_arena = 0;
+global __declspec(thread) IWICImagingFactory *local_wic_factory = 0;
+global HANDLE threads[VIEW_NUM_THREADS];
 
 void
 view_init_threads()
 {
+  AssertPow2(VIEW_THREAD_QUEUE_CAPACITY);
+  Assert(VIEW_THREAD_QUEUE_CAPACITY > VIEW_NEIGHBOR_COUNT);
+  
   View_ThreadContext *thread_context = arena_push(view_state->arena, sizeof(View_ThreadContext));
   thread_context->device = r_state->device;
   
@@ -167,26 +170,37 @@ view_thread_proc(LPVOID *param)
     LeaveCriticalSection(&ctx->result_queue->critical_section);
   }
   
-  //OutputDebugString("[Thread] Killing thread\n");
   SAFE_RELEASE(local_wic_factory);
   arena_release(local_arena);
   CoUninitialize();
   return 0;
 }
 
-void view_push_work(View_ThreadWorkQueue *queue, u32 idx, String8 filename, b32 should_kill)
+b32
+view_push_work(View_ThreadWorkQueue *queue, u32 idx, String8 filename, b32 should_kill)
 {
   EnterCriticalSection(&queue->critical_section);
+  // nb: return 0 if the queue is full
+  if((queue->tail - queue->head) >= VIEW_THREAD_QUEUE_CAPACITY) 
+  {
+    LeaveCriticalSection(&queue->critical_section);
+    return 0;
+  }
+  
   View_ThreadWorkItem* item = &queue->items[IndexMask(queue->tail, VIEW_THREAD_QUEUE_CAPACITY)];
+  u32 size = sizeof(View_ThreadWorkItem);
+  u32 size2 = sizeof(View_ThreadWorkResult);
   queue->tail++;
   item->idx = idx;
   item->should_kill = should_kill;
   item->filename = filename; 
   LeaveCriticalSection(&queue->critical_section);
   ReleaseSemaphore(queue->semaphore, 1, NULL);
+  return 1;
 }
 
-void view_poll_result(View_ThreadResultQueue *queue)
+void
+view_poll_result(View_ThreadResultQueue *queue)
 {
   EnterCriticalSection(&queue->critical_section);
   while(queue->head != queue->tail) 
@@ -378,10 +392,13 @@ view_load_image(u32 idx)
   if(img->is_loaded == 0 && img->is_processing == 0)
   {
 #if THREADING_ENABLED
-    img->is_processing = 1;
-    view_push_work(view_state->thread_context->work_queue, idx, img->filename, 0);
+    b32 pushed = view_push_work(view_state->thread_context->work_queue, idx, img->filename, 0);
+    if(pushed)
+    {
+      img->is_processing = 1;
+    }
 #else
-    img.texture = view_image_from_file_raw(r_state->arena, img-?filename);
+    img.texture = view_image_from_file_raw(r_state->arena, img->filename);
     R_Tex2D *tex2d = r_tex2d_from_handle(img.texture);
     img->size = (Vec2){(f32)tex2d->width, (f32)tex2d->height};
     img->is_loaded = 1;

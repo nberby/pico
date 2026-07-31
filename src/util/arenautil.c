@@ -42,7 +42,7 @@ arena_release(Arena *arena)
   }
   Arena *curr = arena->current;
   Arena *root = arena;
-  while (curr)
+  while(curr)
   {
     Arena *prev = curr->prev;
     if(curr != root)
@@ -110,9 +110,23 @@ internal void
 arena_pop_to(Arena *arena, u64 pos)
 {
   u64 big_pos = ClampBot(AlignPow2(sizeof(Arena), 16), pos);
+  /*
   u64 new_pos = big_pos - arena->base_pos;
   Assert(new_pos <= arena->pos);
-  arena->pos = new_pos;
+  arena->pos = new_pos;*/
+  
+  Arena *current = arena->current;
+  // nb: free chained arenas
+  for(Arena *prev = 0; current->base_pos >= big_pos; current = prev)
+  {
+    // TODO(nb): add to chained list to reuse arenas?
+    prev = current->prev;
+    VirtualFree(current, 0, MEM_RELEASE);
+  }
+  arena->current = current;
+  u64 new_pos = big_pos - current->base_pos;
+  Assert(new_pos <= current->pos);
+  current->pos = new_pos;
 }
 
 internal void 
