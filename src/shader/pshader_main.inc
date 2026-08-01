@@ -41,7 +41,7 @@ ret
 // Approximately 3 instruction slots used
 #endif
 
-const BYTE psshader_main[] =
+const BYTE pshader_main[] =
 {
      68,  88,  66,  67, 113, 220, 
      18, 127, 159,  27,  26, 188, 

@@ -543,6 +543,16 @@ int WINAPI wWinMain(HINSTANCE hInstance,
   F_FontInstance *meiryo20 = f_get_or_load_font_instance(meiryo, 20);
   ////////////////////////////////
   
+  InstanceData box_data =
+  {
+    {500, 10},
+    {200, 100},
+    {127, 127, 127, 127},
+    0xff202020,
+    {20.0, 20.0}
+  };
+  
+  ////////////////////////////////
   //- nb: message loop
   MSG msg = {0};
   while(msg.message != WM_QUIT)
@@ -565,6 +575,11 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       f_frame();
       view_animate(p_delta);
       view_draw();
+      
+      
+      r_submit_batch(&box_data, 1, f_state->atlas->texture);
+      
+      
 #if THREADING_ENABLED
       view_poll_result(view_state->thread_context->result_queue);
 #endif

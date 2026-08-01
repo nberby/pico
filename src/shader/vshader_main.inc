@@ -65,7 +65,7 @@ ret
 // Approximately 8 instruction slots used
 #endif
 
-const BYTE vsshader_main[] =
+const BYTE vshader_main[] =
 {
      68,  88,  66,  67,  47, 175, 
      46,  62,  12,  50, 218, 102, 

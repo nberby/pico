@@ -39,12 +39,18 @@ D3D11_INPUT_ELEMENT_DESC r_d3d11_ilay_elements[] =
   { "IPOS",    0, DXGI_FORMAT_R32G32_FLOAT,       1,                            0, D3D11_INPUT_PER_INSTANCE_DATA, 1},
   { "ISIZE",   0, DXGI_FORMAT_R32G32_FLOAT,       1, D3D11_APPEND_ALIGNED_ELEMENT, D3D11_INPUT_PER_INSTANCE_DATA, 1},
   { "IUV_RECT",0, DXGI_FORMAT_R16G16B16A16_UNORM, 1, D3D11_APPEND_ALIGNED_ELEMENT, D3D11_INPUT_PER_INSTANCE_DATA, 1},
-  { "ICOL", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 1, D3D11_APPEND_ALIGNED_ELEMENT, D3D11_INPUT_PER_INSTANCE_DATA, 1 }
+  { "ICOL",    0, DXGI_FORMAT_R8G8B8A8_UNORM,     1, D3D11_APPEND_ALIGNED_ELEMENT, D3D11_INPUT_PER_INSTANCE_DATA, 1},
+  
+  { "IRADIUS",  0, DXGI_FORMAT_R32G32_FLOAT,      1, D3D11_APPEND_ALIGNED_ELEMENT, D3D11_INPUT_PER_INSTANCE_DATA, 1}
 };
 
 ////////////////////////////////
 //~ nb: Shader
-#include "shader/shader_inc.h"
+// TODO(nb): remove this later?
+#if 0
+#include "shader/shader_main_inc.h"
+#endif
+#include "shader/shader_rounded_inc.h"
 
 ////////////////////////////////
 //~ nb: Renderer functions
@@ -265,8 +271,8 @@ r_create_device_resources()
     ID3D11VertexShader *vshad = 0;
     {
       r_state->device->lpVtbl->CreateVertexShader(r_state->device, 
-                                                  vsshader_main,
-                                                  sizeof(vsshader_main),
+                                                  vshader_main,
+                                                  sizeof(vshader_main),
                                                   0,
                                                   &vshad);
     }
@@ -276,8 +282,8 @@ r_create_device_resources()
     r_state->device->lpVtbl->CreateInputLayout(r_state->device, 
                                                r_d3d11_ilay_elements,
                                                ARRAYSIZE(r_d3d11_ilay_elements),
-                                               vsshader_main,
-                                               sizeof(vsshader_main),
+                                               vshader_main,
+                                               sizeof(vshader_main),
                                                &ilay);
     
     r_state->vertex_shaders[0] = vshad;
@@ -290,8 +296,8 @@ r_create_device_resources()
     {
       
       r_state->device->lpVtbl->CreatePixelShader(r_state->device, 
-                                                 psshader_main,
-                                                 sizeof(psshader_main),
+                                                 pshader_main,
+                                                 sizeof(pshader_main),
                                                  0,
                                                  &pshad);
       

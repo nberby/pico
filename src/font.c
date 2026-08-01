@@ -257,18 +257,22 @@ f_atlas_alloc()
     atlas->shelf_h = 0;
   }
   
-  
   // nb: if no atlas is active
   if(f_state->atlas_count == 0)
   {
     f_state->atlas = atlas;
     
-    // TODO(nb): make sure this works
-    // nb: reserve top left for a white pixel
-    const u8 initial_texture[] = {0xff, 0xff, 0xff, 0xff};
-    r_tex2d_update_subregion(f_state->atlas->texture, 0, 0, 1, 1, initial_texture);
-    f_state->atlas->shelf_x += 1;
-    f_state->atlas->shelf_y += 1;
+    // NOTE(nb): This needs to be a 3x3 because of linear sampling.
+    // Alternatively, render UI using a point sampler. 
+    // nb: reserve top left for a 3x3 grid of white pixels
+    const u8 initial_texture[] = {
+      0xff, 0xff, 0xff, 0xff,   0xff, 0xff, 0xff, 0xff,   0xff, 0xff, 0xff, 0xff,
+      0xff, 0xff, 0xff, 0xff,   0xff, 0xff, 0xff, 0xff,   0xff, 0xff, 0xff, 0xff,
+      0xff, 0xff, 0xff, 0xff,   0xff, 0xff, 0xff, 0xff,   0xff, 0xff, 0xff, 0xff
+    };
+    r_tex2d_update_subregion(f_state->atlas->texture, 0, 0, 3, 3, initial_texture);
+    f_state->atlas->shelf_x += 3;
+    //f_state->atlas->shelf_y += 3;
   }else
   {
     

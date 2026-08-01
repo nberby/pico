@@ -248,9 +248,13 @@ static inline UINT32                            IDWriteFont_Release             
 
 /*
 // TODO(nb):
-1. CJK support, kind of important. Need to implement fallback fonts. These should be present
--  on all systems.
+1. Need to implement proper fallback font, so that when a glyph is being rasterized
+-  and DWrite can't find the glyph corresponding to a codepoint, look for them in
+-  other font faces.
 
+2. Glyph eviction (LRU?). This is currently difficult because of the way the
+-  caches are structured. If there only was one large cache, it would be way
+-  easier. This is not that feasible as long as 'codepoint' remains the key.
 */
 
 
