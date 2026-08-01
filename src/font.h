@@ -255,9 +255,17 @@ static inline UINT32                            IDWriteFont_Release             
 
 
 //- nb: constants
-#define F_ATLAS_SIZE     512
-#define F_GLYPH_MAP_SIZE 256
-#define F_FONT_SIZE      16 * 96.0f / 72.0f
+//#define F_FONT_SIZE              16 * 96.0f / 72.0f
+#define F_ATLAS_SIZE             512
+#define F_GLYPH_MAP_SIZE         256
+#define F_FONT_FACE_MAP_SIZE     32
+#define F_FONT_INSTANCE_MAP_SIZE 64
+
+const u16 *f_font_families[2] = 
+{
+  L"Segoe UI",
+  L"Arial"
+};
 
 typedef struct F_GlyphMetrics F_GlyphMetrics;
 struct F_GlyphMetrics
@@ -276,14 +284,48 @@ struct F_GlyphMetrics
 typedef struct F_GlyphNode F_GlyphNode;
 struct F_GlyphNode
 {
-  // NOTE(nb): Need a system to bake the same codepoint in multiple locations
-  // (think font size, weight, italics etc).
   F_GlyphNode       *next;
   F_GlyphMetrics    glyph_metrics;
-  u32               codepoint;     //key
+  u32               codepoint;     // NOTE(nb): hash map key
   
   R_Handle          atlas_texture;
-  u32               atlas_id;     //for batching
+  u32               atlas_id;      // TODO(nb): for batching, this is crude
+};
+
+typedef struct F_FontFace F_FontFace;
+struct F_FontFace
+{
+  IDWriteFontFace *dwrite_font_face; // NOTE(nb): DWrite object
+  u32             index;             // NOTE(nb): index in the system collection
+  String8         family_name;       // NOTE(nb): e.g. "Segoe UI Regular"
+  u32             weight;            // NOTE(nb): DWRITE_FONT_WEIGHT (Regular=400, Bold=700)
+  u32             style;             // NOTE(nb): DWRITE_FONT_STYLE (Normal, Italic, Oblique)
+  
+  F_FontFace      *next_to_free;     // NOTE(nb): Traverse the list to call ->Release() at shutdown 
+};
+
+typedef struct F_FontFaceNode F_FontFaceNode;
+struct F_FontFaceNode
+{
+  F_FontFaceNode *next;
+  F_FontFace      font_face;
+  u64             key;            // NOTE(nb): hash of family name + weight + style
+};
+
+typedef struct F_FontInstance F_FontInstance;
+struct F_FontInstance
+{
+  F_FontFace         *font_face;
+  u32                 size;
+  F_GlyphNode         **glyph_map; // NOTE(nb): hash map of all glyphs
+};
+
+typedef struct F_FontInstanceNode F_FontInstanceNode;
+struct F_FontInstanceNode
+{
+  F_FontInstanceNode  *next;
+  F_FontInstance      font_instance;
+  u64                 key;        // NOTE(nb): e.g. "Segoe UI Regular" hashed
 };
 
 typedef struct F_Atlas F_Atlas;
@@ -303,6 +345,7 @@ struct F_State
   Arena                     *arena;
   Arena                     *frame_arena;
   IDWriteFactory            *factory;
+  IDWriteFontCollection     *system_collection;
   
   //- nb: rendering params
   IDWriteRenderingParams    *base_rendering_params;
@@ -314,31 +357,49 @@ struct F_State
   IDWriteGdiInterop         *gdi_interop;
   IDWriteBitmapRenderTarget *bitmap_render_target;
   iVec2                     bitmap_render_target_dim;
+  
   // TODO(nb): create a system to allow for more than one font face
-  IDWriteFontFace           *font_face;
+  F_FontFace                *fallback_font_face;
+  F_FontInstance            *fallback_font_instance;
   
   //- nb: atlas
   // TODO(nb): atlas eviction? probably not
   F_Atlas                   *atlas;
   u32                       atlas_count;  // current atlas count
   R_Handle                  ascii_atlas;
-  F_GlyphNode               **glyph_map;
+  
+  //- nb: font face cache
+  F_FontFaceNode            **font_face_map;
+  F_FontInstanceNode        **font_instance_map; 
+  u32                       font_face_map_count;
+  u32                       font_instance_map_count;
+  
+  F_FontFace                *first_font_face_to_free;
+  
+  
 };
 
 internal void f_init();
 internal void f_destroy();
 internal void f_frame();
 
-internal void f_draw_string(String8 string, f32 x, f32 y, u32 color);
+internal void f_draw_string(F_FontInstance *instance, String8 string, f32 x, f32 y, u32 color);
+internal void f_draw_string_fallback(String8 string, f32 x, f32 y, u32 color);
 
 internal F_Atlas *f_atlas_alloc();
-internal void f_bake_glyph(F_GlyphNode *node);
-internal void f_bake_glyphs(String8 str);
+internal void f_raster_glyph(F_FontInstance *instance, F_GlyphNode *node);
+internal void f_raster_glyphs(F_FontInstance *instance, String8 str);
+// TODO(nb): Some writing systems (e.g. arabic) need extra care, so simply rasterizing
+// individual glyphs isn't always a feasible option. This should return a texture with
+// a properly rasterized string, letting DWrite handle the text format.
+// Store strings in cache?
+internal R_Handle f_raster_string(F_FontInstance *instance, String8 str); 
 
-// TODO(nb): use this for labels?
-//internal R_Handle f_bake_string(String8 string);
-internal F_GlyphNode *f_get_glyph(u32 codepoint);
-internal F_GlyphNode *f_insert_or_get_glyph(u32 codepoint, BOOL *inserted);
+
+internal F_FontInstance *f_get_or_load_font_instance(F_FontFace *face, u32 size);
+internal F_FontFace *f_get_or_load_font_face(String8 family_name, u32 weight, u32 style);
+internal F_GlyphNode *f_get_or_insert_glyph(F_FontInstance *instance, u32 codepoint, BOOL *inserted);
+
 
 global F_State *f_state = 0;
 global F_GlyphNode f_glyph_node_nil = {&f_glyph_node_nil};

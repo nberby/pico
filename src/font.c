@@ -1,5 +1,7 @@
 #include "font.h"
 
+#include "vendor/xxhash/xxhash.c"
+
 #pragma comment(lib, "gdi32")
 #pragma comment(lib, "dwrite")
 
@@ -10,8 +12,13 @@ f_frame()
 }
 
 internal void
-f_draw_string(String8 string, f32 start_x, f32 start_y, u32 color)
+f_draw_string(F_FontInstance *instance, String8 string, f32 start_x, f32 start_y, u32 color)
 {
+  if(!instance)
+  {
+    instance = f_state->fallback_font_instance;
+  }
+  
   if(string.size == 0 || string.str == NULL)
   {
     return;
@@ -30,7 +37,7 @@ f_draw_string(String8 string, f32 start_x, f32 start_y, u32 color)
   
   while(instance_count < str32.size)
   {
-    F_GlyphNode *node = f_insert_or_get_glyph(str32.str[instance_count], NULL);
+    F_GlyphNode *node = f_get_or_insert_glyph(instance, str32.str[instance_count], NULL);
     if(instance_count > 0 && node->atlas_id != active_atlas_id)
     {
       u32 batch_size = instance_count - batch_start_idx;
@@ -71,17 +78,27 @@ f_draw_string(String8 string, f32 start_x, f32 start_y, u32 color)
   scratch_end(temp);
 }
 
+internal void
+f_draw_string_fallback(String8 string, f32 x, f32 y, u32 color)
+{
+  f_draw_string(f_state->fallback_font_instance, string, x, y, color);
+}
+
 // TODO(nb): CJK support
 internal void 
 f_init()
 {
   AssertPow2(F_GLYPH_MAP_SIZE);
+  AssertPow2(F_FONT_FACE_MAP_SIZE);
+  AssertPow2(F_FONT_INSTANCE_MAP_SIZE);
+  
   Arena *arena = arena_alloc();
   f_state = arena_push(arena, sizeof(F_State));
   f_state->arena = arena;
   f_state->frame_arena = arena_alloc();
-  // NOTE(nb): separate arena for the glyphs?
-  f_state->glyph_map = arena_push(arena, sizeof(F_GlyphNode*) * F_GLYPH_MAP_SIZE);
+  
+  f_state->font_face_map     = arena_push(arena, sizeof(F_FontFaceNode*)     * F_FONT_FACE_MAP_SIZE);
+  f_state->font_instance_map = arena_push(arena, sizeof(F_FontInstanceNode*) * F_FONT_INSTANCE_MAP_SIZE);
   
   //- nb: Create factory
   HRESULT hr = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,
@@ -170,46 +187,39 @@ f_init()
   IDWriteBitmapRenderTarget_SetPixelsPerDip(f_state->bitmap_render_target, 1.0);
   
   
-  //- nb: get font
-  IDWriteFontCollection* system_collection = NULL;
+  //- nb: get system collection
+  IDWriteFontCollection *system_collection = NULL;
   IDWriteFactory_GetSystemFontCollection(f_state->factory, &system_collection, FALSE);
-  uint32_t index = 0;
-  BOOL exists = FALSE;
-  IDWriteFontCollection_FindFamilyName(system_collection, L"Segoe UI", &index, &exists);
+  f_state->system_collection = system_collection;
   
-  //- nb: font fallback
-  if(!exists) 
-  {
-    OutputDebugString("[Warning] f_init(): Using fallback font\n");
-    index = 0; 
-  }
-  
-  IDWriteFontFamily* family = NULL;
-  IDWriteFontCollection_GetFontFamily(system_collection, index, &family);
-  IDWriteFont* font = NULL;
-  IDWriteFontFamily_GetFirstMatchingFont(family,
-                                         DWRITE_FONT_WEIGHT_NORMAL, 
-                                         DWRITE_FONT_STRETCH_NORMAL, 
-                                         DWRITE_FONT_STYLE_NORMAL, 
-                                         &font);
-  
-  //- nb: create font face
-  IDWriteFontFace* font_face = NULL;
-  IDWriteFont_CreateFontFace(font, &font_face);
-  f_state->font_face = font_face;
-  
+  f_state->fallback_font_face = f_get_or_load_font_face(String("Segoe UI"), DWRITE_FONT_WEIGHT_REGULAR, DWRITE_FONT_STYLE_NORMAL);
+  f_state->fallback_font_instance = f_get_or_load_font_instance(f_state->fallback_font_face, 16);
+  Assert(f_state->fallback_font_face);
+  Assert(f_state->fallback_font_instance);
   ////////////////////////////////
-  IDWriteFont_Release(font);
-  IDWriteFontFamily_Release(family);
-  IDWriteFontCollection_Release(system_collection);
   f_atlas_alloc();
 }
 
 internal void
 f_destroy()
 {
-  IDWriteFontFace_Release(f_state->font_face);
+  
+  // TODO(nb): 
+  for(F_FontFace *face = f_state->first_font_face_to_free; face != NULL; face = face->next_to_free)
+  {
+    if(face->dwrite_font_face)
+    {
+      OutputDebugString("[Info] Freeing font face: ");
+      OutputDebugString(face->family_name.str);
+      OutputDebugString("\n");
+      IDWriteFontFace_Release(face->dwrite_font_face);
+      face->dwrite_font_face = NULL;
+    }
+  }
+  
+  
   IDWriteFactory_Release(f_state->factory);
+  IDWriteFontCollection_Release(f_state->system_collection);
   IDWriteRenderingParams_Release(f_state->base_rendering_params);
   IDWriteRenderingParams_Release(f_state->rendering_params_sharp_hinted);
   IDWriteRenderingParams_Release(f_state->rendering_params_sharp_unhinted);
@@ -217,6 +227,7 @@ f_destroy()
   IDWriteRenderingParams_Release(f_state->rendering_params_smooth_unhinted);
   IDWriteGdiInterop_Release(f_state->gdi_interop);
   IDWriteBitmapRenderTarget_Release(f_state->bitmap_render_target);
+  
   ////////////////////////////////
   //- nb: Release atlas textures
   r_tex2d_release(f_state->ascii_atlas);
@@ -275,33 +286,17 @@ f_atlas_alloc()
 }
 
 internal F_GlyphNode *
-f_get_glyph(u32 codepoint)
+f_get_or_insert_glyph(F_FontInstance *instance, u32 codepoint, BOOL *inserted)
 {
   u32 bucket_idx = IndexMask(codepoint, F_GLYPH_MAP_SIZE);
-  F_GlyphNode *node = f_state->glyph_map[bucket_idx];
-  while(node != NULL)
-  {
-    if(node->codepoint == codepoint)
-    {
-      return node;
-    }
-    node = node->next;
-  }
-  return &f_glyph_node_nil;
-}
-
-internal F_GlyphNode *
-f_insert_or_get_glyph(u32 codepoint, BOOL *inserted)
-{
-  u32 bucket_idx = IndexMask(codepoint, F_GLYPH_MAP_SIZE);
-  F_GlyphNode **curr = &f_state->glyph_map[bucket_idx];
+  F_GlyphNode **curr = &instance->glyph_map[bucket_idx];
   
   // nb: if bucket is not empty, traverse it
-  while (*curr != NULL)
+  while(*curr != NULL)
   {
-    if ((*curr)->codepoint == codepoint)
+    if((*curr)->codepoint == codepoint)
     {
-      if (inserted) 
+      if(inserted) 
       {
         *inserted = FALSE;
       }
@@ -310,11 +305,11 @@ f_insert_or_get_glyph(u32 codepoint, BOOL *inserted)
     curr = &(*curr)->next;
   }
   
-  // nb: no hits, bake it and insert
+  // nb: no hits, rasterize it and insert
   F_GlyphNode *node = arena_push(f_state->arena, sizeof(F_GlyphNode));
   node->next = NULL;
   node->codepoint = codepoint;
-  f_bake_glyph(node);
+  f_raster_glyph(instance, node);
   *curr = node;
   if(inserted != NULL)
   {
@@ -325,21 +320,32 @@ f_insert_or_get_glyph(u32 codepoint, BOOL *inserted)
 
 // TODO(nb): multiple entries per codepoint, allows for different fonts etc.
 internal void
-f_bake_glyph(F_GlyphNode *node)
+f_raster_glyph(F_FontInstance *instance, F_GlyphNode *node)
 {
+  IDWriteFontFace *font_face = NULL;
+  if(!instance)
+  {
+    font_face = f_state->fallback_font_face->dwrite_font_face;
+  }
+  else
+  {
+    font_face = instance->font_face->dwrite_font_face;
+  }
+  
+  f32 font_size = (f32)(instance->size * 96.0f / 72.0f);
   
   // nb: get index
   u16 glyph_idx;
-  IDWriteFontFace_GetGlyphIndices(f_state->font_face, &node->codepoint, 1, &glyph_idx);
+  IDWriteFontFace_GetGlyphIndices(font_face, &node->codepoint, 1, &glyph_idx);
   if(glyph_idx == 0)
   {
-    OutputDebugString("[Warning] f_bake_glyph(): Failed to get glyph index\n");
+    OutputDebugString("[Warning] f_raster_glyph(): Failed to get glyph index\n");
   }
   
   // nb:gGet metrics
   DWRITE_GLYPH_METRICS glyph_metrics;
-  IDWriteFontFace_GetGdiCompatibleGlyphMetrics(f_state->font_face, 
-                                               F_FONT_SIZE, // See note about points vs pixels below
+  IDWriteFontFace_GetGdiCompatibleGlyphMetrics(font_face, 
+                                               font_size, 
                                                1.0f, 
                                                0, 
                                                1, 
@@ -348,9 +354,9 @@ f_bake_glyph(F_GlyphNode *node)
                                                &glyph_metrics, 
                                                0);
   DWRITE_FONT_METRICS font_metrics = {0};
-  IDWriteFontFace_GetMetrics(f_state->font_face, &font_metrics);
+  IDWriteFontFace_GetMetrics(font_face, &font_metrics);
   
-  f32 scale   = F_FONT_SIZE / (float)font_metrics.designUnitsPerEm;
+  f32 scale   = font_size / (f32)font_metrics.designUnitsPerEm;
   f32 ascent  = font_metrics.ascent * scale;
   f32 descent = font_metrics.descent * scale;
   
@@ -430,8 +436,8 @@ f_bake_glyph(F_GlyphNode *node)
   
   DWRITE_GLYPH_RUN glyph_run = {0};
   {
-    glyph_run.fontFace         = f_state->font_face;
-    glyph_run.fontEmSize       = F_FONT_SIZE;
+    glyph_run.fontFace         = font_face;
+    glyph_run.fontEmSize       = font_size;
     glyph_run.glyphCount       = 1;
     glyph_run.glyphIndices     = &glyph_idx;
   }
@@ -491,23 +497,161 @@ f_bake_glyph(F_GlyphNode *node)
 }
 
 internal void
-f_bake_glyphs(String8 string)
+f_raster_glyphs(F_FontInstance *instance, String8 string)
 {
   Temp temp = scratch_begin();
   String32 str32 = str32_from_8(temp.arena, string);
   u64 i = 0;
   while(i < str32.size)
   {
-    f_insert_or_get_glyph(str32.str[i], NULL);
+    f_get_or_insert_glyph(instance, str32.str[i], NULL);
     i++;
   }
   scratch_end(temp);
 }
 
+internal F_FontInstance *
+f_get_or_load_font_instance(F_FontFace *face, u32 size)
+{
+  //- nb: get the font instance hash
+  struct 
+  { 
+    F_FontFace *face; 
+    u32 size; 
+  } key_data = { face, size };
+  u64 font_instance_hash = XXH3_64bits(&key_data, sizeof(key_data));
+  
+  //- nb: find the font instance in cache
+  u32 bucket_idx = IndexMask(font_instance_hash, F_FONT_INSTANCE_MAP_SIZE);
+  F_FontInstanceNode **curr = &f_state->font_instance_map[bucket_idx];
+  while(*curr != NULL)
+  {
+    // nb: check collision
+    if ((*curr)->key == font_instance_hash  &&
+        (*curr)->font_instance.font_face == face &&
+        (*curr)->font_instance.size == size)
+    {
+      // NOTE(nb): cache hit!!!
+      return &(*curr)->font_instance;
+    }
+    // NOTE(nb): cache miss!!!
+    curr = &(*curr)->next;
+  }
+  
+  //- nb: no hits, load font
+  F_FontInstanceNode *node = arena_push(f_state->arena, sizeof(F_FontInstanceNode));
+  {
+    node->key = font_instance_hash;
+    node->font_instance.font_face = face;
+    node->font_instance.size      = size;
+    // nb: allocate buckets for the glyphs
+    node->font_instance.glyph_map = arena_push(f_state->arena, sizeof(F_GlyphNode*) * F_GLYPH_MAP_SIZE);
+  }
+  
+  *curr = node;
+  return &node->font_instance;
+}
+
+internal F_FontFace *
+f_get_or_load_font_face(String8 family_name, u32 weight, u32 style)
+{
+  //- nb: get font face hash
+  XXH64_state_t hash_state;
+  XXH64_reset(&hash_state, 0);
+  XXH64_update(&hash_state, family_name.str, family_name.size);
+  XXH64_update(&hash_state, &weight, sizeof(weight));
+  XXH64_update(&hash_state, &style, sizeof(style));
+  u64 font_face_hash = XXH64_digest(&hash_state);
+  
+  //- nb: find font face in cache
+  u32 bucket_idx = IndexMask(font_face_hash, F_FONT_FACE_MAP_SIZE);
+  F_FontFaceNode **curr = &f_state->font_face_map[bucket_idx];
+  while(*curr != NULL)
+  {
+    if((*curr)->key == font_face_hash)
+    {
+      // nb: check collision
+      if((*curr)->font_face.weight == weight &&
+         (*curr)->font_face.style == style &&
+         str8_match((*curr)->font_face.family_name, family_name, 0))
+      {
+        // NOTE(nb): cache hit!!!
+        return &(*curr)->font_face;
+      }
+      // NOTE(nb): cache miss!!!
+    }
+    curr = &(*curr)->next;
+  }
+  
+  //- nb: no hits, load font
+  Temp temp = temp_begin(f_state->arena);
+  String16 family_name16 = str16_from_8(temp.arena, family_name);
+  u32 index = 0;
+  b32 exists = FALSE;
+  IDWriteFontCollection_FindFamilyName(f_state->system_collection, family_name16.str, &index, &exists);
+  
+  // nb: font fallback
+  if(!exists) 
+  {
+    OutputDebugString("[Warning] f_init(): Using fallback font\n");
+    // NOTE(nb): Right now, I hardcode a fallback font in f_init(). If _that_
+    // font doesn't exist, I'm in trouble. I should ideally fall back to
+    // index 0 here, and load that font properly. To do this, I need to 
+    // get the font family info from the font at index 0 and load that font face.
+    return f_state->fallback_font_face;
+  }
+  IDWriteFontFamily* family = NULL;
+  IDWriteFontCollection_GetFontFamily(f_state->system_collection, index, &family);
+  IDWriteFont* font = NULL;
+  IDWriteFontFamily_GetFirstMatchingFont(family,
+                                         weight, 
+                                         DWRITE_FONT_STRETCH_NORMAL, 
+                                         style, 
+                                         &font);
+  
+  //- nb: create font face
+  IDWriteFontFace *dwrite_font_face = NULL;
+  IDWriteFont_CreateFontFace(font, &dwrite_font_face);
+  
+  // nb: cleanup
+  temp_end(temp);
+  IDWriteFont_Release(font);
+  IDWriteFontFamily_Release(family);
+  ////////////////////////////////
+  
+  // NOTE(nb): We need to copy the family name to permanent storage
+  String8 family_name_copy = {0};
+  {
+    family_name_copy.str = arena_push(f_state->arena, family_name.size + 1);
+    family_name_copy.size = family_name.size;
+    CopyMemory(family_name_copy.str, family_name.str, family_name.size + 1);
+  };
+  
+  //- nb: insert new font face node into cache
+  F_FontFaceNode *node = arena_push(f_state->arena, sizeof(F_FontFaceNode));
+  {
+    node->font_face.family_name = family_name_copy;
+    node->font_face.dwrite_font_face = dwrite_font_face;
+    node->font_face.index = index;
+    node->font_face.style = style;
+    node->font_face.weight = weight;
+    node->font_face.index = index;
+    
+    node->key = font_face_hash;
+    node->next = NULL;
+  }
+  *curr = node;
+  
+  node->font_face.next_to_free = f_state->first_font_face_to_free;
+  f_state->first_font_face_to_free = &node->font_face; 
+  
+  return &node->font_face;
+}
+
 // NOTE(nb): unused for now
 #if 0
 internal R_Handle
-f_bake_string(String8 string)
+f_raster_string(String8 string)
 {
   R_Handle result = {0};
   if(string.size == 0) 
