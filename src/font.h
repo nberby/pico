@@ -272,6 +272,7 @@ struct F_GlyphMetrics
   i32 offset_y;
   i32 advance;
 };
+
 typedef struct F_GlyphNode F_GlyphNode;
 struct F_GlyphNode
 {

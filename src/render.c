@@ -506,6 +506,7 @@ internal void
 r_window_size_changed(u32 width, u32 height)
 {
   // only resize if the size differs
+  
   if(r_state->width != width || r_state->height != height)
   {
     r_state->width = width;

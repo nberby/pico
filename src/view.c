@@ -131,9 +131,9 @@ view_thread_proc(LPVOID *param)
     result.height = height;
     ////////////////////////////////
     
-    char buffer[64];
+    /*char buffer[64];
     sprintf_s(buffer, 128, "[Thread] Loading index %d\n", item.idx);
-    OutputDebugString(buffer);
+    OutputDebugString(buffer);*/
     
     //- nb: push to result queue
     EnterCriticalSection(&ctx->result_queue->critical_section);

@@ -1,4 +1,13 @@
 #define WIN32_LEAN_AND_MEAN
+
+/* TODO(nb): 
+
+1. F_FontInstance
+2. Fallback font
+3. MsgWaitForMultipleObjects
+
+*/
+
 #include <windows.h>
 #include <windowsx.h>
 #include <dwmapi.h> // custom border
@@ -44,6 +53,7 @@ typedef i32         b32;
 
 
 global int test_mode = 0;
+#define CUSTOM_TITLE_BAR 0
 
 ////////////////////////////////
 //~ nb: Includes
@@ -359,6 +369,66 @@ LRESULT CALLBACK WndProc(HWND hwnd,
     }
     break;
     
+#if CUSTOM_TITLE_BAR
+    case WM_NCCALCSIZE:
+    {
+      if(wParam == TRUE)
+      {
+        // nb: suppress non-client area calculation to extend client area into frame
+        return 0;
+      }
+    }
+    break;
+    
+    //- nb: custom title bar
+    case WM_NCHITTEST:
+    {
+      POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+      
+      RECT rect;
+      GetWindowRect(hwnd, &rect);
+      
+      // nb: tweak these?
+      const i32 border_width    = 6;
+      const i32 titlebar_height = 32; 
+      
+      // nb: check border
+      b32 check_top    = pt.y >= rect.top   && pt.y < rect.top + border_width;
+      b32 check_bottom = pt.y < rect.bottom && pt.y >= rect.bottom - border_width;
+      b32 check_left   = pt.x >= rect.left  && pt.x < rect.left + border_width;
+      b32 check_right  = pt.x < rect.right  && pt.x >= rect.right - border_width;
+      if(check_top && check_left)     return HTTOPLEFT;
+      if(check_top && check_right)    return HTTOPRIGHT;
+      if(check_bottom && check_left)  return HTBOTTOMLEFT;
+      if(check_bottom && check_right) return HTBOTTOMRIGHT;
+      if(check_top)                   return HTTOP;
+      if(check_bottom)                return HTBOTTOM;
+      if(check_left)                  return HTLEFT;
+      if(check_right)                 return HTRIGHT;
+      
+      // nb: get client coordinates
+      ScreenToClient(hwnd, &pt);
+      
+      if(pt.y < titlebar_height)
+      {
+        
+#if 0
+        // nb: If hovering over custom title bar buttons, send the inputs through
+        if(check_for_ui_buttons(pt)) 
+        {
+          return HTCLIENT;
+        }
+#endif
+        // nb: title bar areas
+        return HTCAPTION;
+      }
+      
+      // nb: standard client area
+      return HTCLIENT;
+    }
+    break;
+#endif
+    
     //- nb: destroy
     case WM_DESTROY:
     {
@@ -395,10 +465,11 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       wc.hInstance = hInstance;
       wc.hCursor = LoadCursor(NULL, IDC_ARROW);
       wc.lpszClassName = class_name;
+      
+      wc.hIconSm = LoadIcon(hInstance, MAKEINTRESOURCE(101));
+      wc.hIcon   = LoadIcon(hInstance, MAKEINTRESOURCE(101));
     }
     
-    wc.hIcon   = LoadIcon(hInstance, MAKEINTRESOURCE(101)); // Taskbar & Alt+Tab (32x32 or 48x48)
-    wc.hIconSm = LoadIcon(hInstance, MAKEINTRESOURCE(101)); // Window top-left corner (16x16)
     
     RegisterClassEx(&wc);
     
@@ -417,9 +488,11 @@ int WINAPI wWinMain(HINSTANCE hInstance,
                                hInstance,
                                NULL);
     
+#if !CUSTOM_TITLE_BAR
     // nb: dwmapi custom border color
-    COLORREF captionColor = RGB(20, 20, 20); 
-    DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, &captionColor, sizeof(captionColor));
+    COLORREF border_color = RGB(20, 20, 20); 
+    DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, &border_color, sizeof(border_color));
+#endif
     ////////////////////////////////
     
     //- nb: subsystem inits
@@ -428,7 +501,16 @@ int WINAPI wWinMain(HINSTANCE hInstance,
     view_init();
     ////////////////////////////////
     r_set_window(hwnd, 976, 680);
-    // NOTE(nb): ShowWindow() issues a WM_SIZE event, which will create size dependant resources for us 
+    
+    // NOTE(nb): ShowWindow() issues a WM_SIZE event, which will create size dependant resources for us.
+    // NOTE(nb): The r_window_size_changed() function will check if the new area is equal to the old area.
+    // When Windows adds the title bar and its border, it needs to re-calculate the client area to exclude
+    // the added borders. When intercepting the WM_NCCALCSIZE event, this re-calculation does not take place.
+    // Because of this, the initial call to r_window_size_changed() will _not_ create size dependent resources,
+    // so we need to do this manually.
+#if CUSTOM_TITLE_BAR
+    r_create_window_size_dependent_resources();
+#endif
     ShowWindow(hwnd, nCmdShow);
   }
   ////////////////////////////////
