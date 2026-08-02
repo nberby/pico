@@ -17,7 +17,7 @@ struct InstanceData
   Vec2 isize;      // size in pixels, scales the quad
   u16 iuv_rect[4]; // UV rect
   u32 iuv_col;     // color 0xAABBGGRR
-  Vec2 iradius;    // radius
+  f32 iradius;     // radius
 };
 #pragma pack(pop)
 

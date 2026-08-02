@@ -12,7 +12,7 @@ struct VS_INPUT
   float4 icolor   : ICOL;
   
   // x = corner radius (px), y = border thickness
-  float2 iradius  : IRADIUS; 
+  float  iradius  : IRADIUS; 
 };                           
 
 struct PS_INPUT                            
@@ -48,7 +48,7 @@ PS_INPUT VSMain(VS_INPUT input)
   // Maps [0, size] -> [-size/2, +size/2]
   output.local_pos = local_pos - (input.isize * 0.5f);
   output.rect_size = input.isize;
-  output.corner_rad = input.iradius.x;
+  output.corner_rad = input.iradius;
   
   return output;                                        
 }                            

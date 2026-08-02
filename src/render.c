@@ -41,7 +41,7 @@ D3D11_INPUT_ELEMENT_DESC r_d3d11_ilay_elements[] =
   { "IUV_RECT",0, DXGI_FORMAT_R16G16B16A16_UNORM, 1, D3D11_APPEND_ALIGNED_ELEMENT, D3D11_INPUT_PER_INSTANCE_DATA, 1},
   { "ICOL",    0, DXGI_FORMAT_R8G8B8A8_UNORM,     1, D3D11_APPEND_ALIGNED_ELEMENT, D3D11_INPUT_PER_INSTANCE_DATA, 1},
   
-  { "IRADIUS",  0, DXGI_FORMAT_R32G32_FLOAT,      1, D3D11_APPEND_ALIGNED_ELEMENT, D3D11_INPUT_PER_INSTANCE_DATA, 1}
+  { "IRADIUS",  0, DXGI_FORMAT_R32_FLOAT,         1, D3D11_APPEND_ALIGNED_ELEMENT, D3D11_INPUT_PER_INSTANCE_DATA, 1}
 };
 
 ////////////////////////////////
@@ -49,9 +49,9 @@ D3D11_INPUT_ELEMENT_DESC r_d3d11_ilay_elements[] =
 // TODO(nb): remove this later?
 #if 0
 #include "shader/shader_main_inc.h"
-#endif
+#else
 #include "shader/shader_rounded_inc.h"
-
+#endif
 ////////////////////////////////
 //~ nb: Renderer functions
 internal void 

@@ -5,11 +5,15 @@
 #pragma comment(lib, "gdi32")
 #pragma comment(lib, "dwrite")
 
+local_persist u64 counter = 0;
+
 internal void 
 f_frame()
 {
   arena_clear(f_state->frame_arena);
+  counter = 0;
 }
+
 
 internal void
 f_draw_string(F_FontInstance *instance, String8 string, f32 start_x, f32 start_y, u32 color)
@@ -72,6 +76,7 @@ f_draw_string(F_FontInstance *instance, String8 string, f32 start_x, f32 start_y
   if(instance_count > batch_start_idx)
   {
     u32 batch_size = instance_count - batch_start_idx;
+    counter += instance_count;
     r_submit_batch(&instance_data[batch_start_idx], batch_size, active_texture);
   }
   

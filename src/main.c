@@ -535,7 +535,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
   view_set_image(4);
   
   //- nb: font stuff
-  F_FontFace *consolas = f_get_or_load_font_face(String("Consolaggs"), DWRITE_FONT_WEIGHT_REGULAR, DWRITE_FONT_STYLE_NORMAL);
+  F_FontFace *consolas = f_get_or_load_font_face(String("Consolas"), DWRITE_FONT_WEIGHT_REGULAR, DWRITE_FONT_STYLE_NORMAL);
   F_FontFace *meiryo = f_get_or_load_font_face(String("Meiryo"), 0, 0);
   
   F_FontInstance *consolas14 = f_get_or_load_font_instance(consolas, 14);
@@ -545,11 +545,11 @@ int WINAPI wWinMain(HINSTANCE hInstance,
   
   InstanceData box_data =
   {
-    {500, 10},
-    {200, 100},
+    {20, 20},
+    {500, 100},
     {127, 127, 127, 127},
     0xff202020,
-    {20.0, 20.0}
+    20.0
   };
   
   ////////////////////////////////
@@ -649,6 +649,11 @@ int WINAPI wWinMain(HINSTANCE hInstance,
           debug_draw_arena_stat(scratch_pool[1],      "scratch_pool[1]",      0, y, text_color); y += line_height;
         }
         
+        {
+          char buff[64];
+          u32 len = sprintf_s(buff, 64, "glyphs: %llu", counter);
+          f_draw_string_fallback((String8){buff, len}, 700, 100, 0xffffffff);
+        }
       }
       
       ////////////////////////////////

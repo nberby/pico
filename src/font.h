@@ -265,12 +265,6 @@ static inline UINT32                            IDWriteFont_Release             
 #define F_FONT_FACE_MAP_SIZE     32
 #define F_FONT_INSTANCE_MAP_SIZE 64
 
-const u16 *f_font_families[2] = 
-{
-  L"Segoe UI",
-  L"Arial"
-};
-
 typedef struct F_GlyphMetrics F_GlyphMetrics;
 struct F_GlyphMetrics
 {
