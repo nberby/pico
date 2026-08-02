@@ -36,9 +36,8 @@ global D3D11_INPUT_ELEMENT_DESC r_d3d11_ilay_elements[] =
 ////////////////////////////////
 //~ nb: Renderer functions
 internal void 
-r_init()
+r_init(Arena *arena)
 {
-  Arena *arena = arena_alloc();
   r_state = arena_push(arena, sizeof(R_State));
   r_state->arena = arena;
   r_create_device_resources();
@@ -71,8 +70,7 @@ r_destroy()
   
   //- nb: buffers
   SafeRelease(r_state->vertex_buffer);
-  //SafeRelease(r_state->index_buffer);
-  SafeRelease(r_state->instance_buffer);
+  SafeRelease(r_state->instance_buffer_2mb);
   
   //- nb: depth/stencil states
   SafeRelease(r_state->plain_depth_stencil);
@@ -99,7 +97,6 @@ r_destroy()
   SafeRelease(r_state->base_context);
   SafeRelease(r_state->base_device);
   
-  arena_release(r_state->arena);
 }
 
 internal void
@@ -294,7 +291,7 @@ r_create_device_resources()
       D3D11_BUFFER_DESC desc = {0};
       {
         desc.ByteWidth      = sizeof(R_TransformCB);
-        desc.ByteWidth     += 15;
+        desc.ByteWidth     += 16 - 1;
         desc.ByteWidth     -= desc.ByteWidth % 16;
         desc.Usage          = D3D11_USAGE_DYNAMIC;
         desc.BindFlags      = D3D11_BIND_CONSTANT_BUFFER;
@@ -345,21 +342,21 @@ r_create_device_resources()
     }
     */
   
-  // nb: build instance buffer
+  // nb: build instance buffers
   {
     ID3D11Buffer *buffer;
     {
       D3D11_BUFFER_DESC desc = {0};
       {
         // TODO(nb): update instance buffer size at will?
-        desc.ByteWidth      = Kilobytes(64);; 
+        desc.ByteWidth      = Megabytes(2);
         desc.Usage          = D3D11_USAGE_DYNAMIC;
         desc.BindFlags      = D3D11_BIND_VERTEX_BUFFER;
         desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
       }
       r_state->device->lpVtbl->CreateBuffer(r_state->device, &desc, 0, &buffer);
     }
-    r_state->instance_buffer = buffer;
+    r_state->instance_buffer_2mb = buffer;
   }
 }
 
@@ -468,7 +465,7 @@ r_create_window_size_dependent_resources()
   {
     UINT strides[2] = { sizeof(R_Vertex), sizeof(R_QuadInstance) };
     UINT offsets[2] = { 0, 0 };
-    ID3D11Buffer *buffers[2] = { r_state->vertex_buffer, r_state->instance_buffer };
+    ID3D11Buffer *buffers[2] = { r_state->vertex_buffer, r_state->instance_buffer_2mb };
     r_state->context->lpVtbl->IASetVertexBuffers(r_state->context, 0, 2, buffers, strides, offsets);
   }
   
@@ -527,15 +524,24 @@ r_handle_device_lost()
 }
 
 internal void
-r_clear(const float *color)
+r_begin_frame(Arena *frame_arena)
 {
+  r_state->instance_capacity = 4096;
+  r_state->instance_count    = 0;
+  r_state->instances         = arena_push(frame_arena, sizeof(R_QuadInstance) * r_state->instance_capacity);
+  r_state->batch_capacity    = 256;
+  r_state->batches           = arena_push(frame_arena, sizeof(R_Batch) * r_state->batch_capacity);
+  r_state->batch_count       = 0;
+  
+  float colors[4] = {0.078f, 0.078f, 0.078f, 1.0f};
   r_state->context->lpVtbl->OMSetRenderTargets(r_state->context, 1, &r_state->framebuffer_rtv, NULL);
-  r_state->context->lpVtbl->ClearRenderTargetView(r_state->context, r_state->framebuffer_rtv, color);
+  r_state->context->lpVtbl->ClearRenderTargetView(r_state->context, r_state->framebuffer_rtv, colors);
 }
 
-internal void 
-r_present()
+internal void
+r_end_frame()
 {
+  r_render_pass(r_state->batches, r_state->batch_count, r_state->instances, r_state->instance_count);
   HRESULT hr = r_state->swapchain->lpVtbl->Present(r_state->swapchain, 1, 0);
   ////////////////////////////////
   
@@ -550,6 +556,130 @@ r_present()
     // If the device was removed for any reason, a new device and swap chain will need to be created
     r_handle_device_lost();
   }
+  
+  
+#if 0  
+  // TODO(nb): flush and release buffers created during the frame
+  for(R_FlushBuffer *node = r_state->first_buffer_to_flush;
+      node != 0;
+      node = node->next)
+  {
+    if (node->buffer)
+    {
+      node->buffer->lpVtbl->Release(node->buffer);
+    }
+  }
+  
+  r_state->first_buffer_to_flush = 0;
+  r_state->last_buffer_to_flush  = 0;
+  arena_clear(r_d3d11_state->buffer_flush_arena);
+#endif
+}
+
+internal void
+r_render_pass(R_Batch *batches, u32 batch_count, R_QuadInstance *cpu_instances, u32 total_instance_count)
+{
+  u64 bytes_needed = total_instance_count * sizeof(R_QuadInstance);
+  
+  ID3D11Buffer *gpu_instance_buffer = r_state->instance_buffer_2mb; 
+  
+  //- nb: fill instance buffer
+  D3D11_MAPPED_SUBRESOURCE mapped = {0};
+  {
+    r_state->context->lpVtbl->Map(r_state->context, (ID3D11Resource*)gpu_instance_buffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
+    CopyMemory(mapped.pData, cpu_instances, bytes_needed);
+    r_state->context->lpVtbl->Unmap(r_state->context, (ID3D11Resource*)gpu_instance_buffer, 0);
+  }
+  
+  //- nb: bind buffers
+  UINT strides[2] = { sizeof(R_Vertex),    sizeof(R_QuadInstance) };
+  UINT offsets[2] = { 0,                   0                      };
+  ID3D11Buffer *vbs[2] = { r_state->vertex_buffer, gpu_instance_buffer };
+  r_state->context->lpVtbl->IASetVertexBuffers(r_state->context, 0, 2, vbs, strides, offsets);
+  r_state->context->lpVtbl->IASetPrimitiveTopology(r_state->context, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+  
+  for(u32 i = 0; i < batch_count; i += 1)
+  {
+    R_Batch *batch = &batches[i];
+    // nb: set texture
+    //R_Tex2D *tex2d = r_tex2d_from_handle(texture);
+    r_state->context->lpVtbl->PSSetShaderResources(r_state->context, 0, 1, &batch->state.view);
+    r_state->context->lpVtbl->DrawInstanced(r_state->context, 
+                                            4,
+                                            batch->instance_count,
+                                            0,             
+                                            batch->instance_offset);
+  }
+}
+
+
+internal void
+r_push_instance(R_QuadInstance instance, R_BatchState state)
+{
+  if(r_state->instance_count >= r_state->instance_capacity)
+  {
+    // TODO(nb): figure out what to do here. why is there a limit to begin with?
+    __debugbreak();
+  }
+  r_state->instances[r_state->instance_count] = instance;
+  b32 flush = 0;
+  if(r_state->batch_count == 0)
+  {
+    flush = 1; // NOTE(nb): first draw call of the frame
+  }
+  else
+  {
+    R_Batch *batch = &r_state->batches[r_state->batch_count - 1];
+    if(batch->state.view != state.view)
+    {
+      flush = 1; // NOTE(nb): pipeline state changes
+    }
+  }
+  if(flush)
+  {
+    if(r_state->batch_count >= r_state->batch_capacity)
+    {
+      // TODO(nb): figure out what to do here
+      __debugbreak();
+    }
+    R_Batch *new_batch = &r_state->batches[r_state->batch_count];
+    r_state->batch_count += 1;
+    new_batch->state = state;
+    new_batch->instance_offset = r_state->instance_count;
+    new_batch->instance_count = 1;
+  }
+  else
+  {
+    // Increment instance count of current active batch
+    R_Batch *batch = &r_state->batches[r_state->batch_count - 1];
+    batch->instance_count += 1;
+  }
+  r_state->instance_count += 1;
+}
+
+internal void
+r_draw_quad(f32 x, f32 y, f32 w, f32 h, u16 u, u16 v, u16 uw, u16 vh, u32 color, R_Handle texture)
+{
+  R_QuadInstance inst = {0};
+  {
+    inst.ipos.x      = x;
+    inst.ipos.y      = y;
+    inst.isize.x     = w;
+    inst.isize.y     = h;
+    inst.iuv_rect[0] = u;
+    inst.iuv_rect[1] = v;
+    inst.iuv_rect[2] = uw;
+    inst.iuv_rect[3] = vh;
+    inst.iuv_col     = color;
+    inst.iradius     = 0.0f;
+  }
+  
+  R_Tex2D *tex2d = r_tex2d_from_handle(texture);
+  R_BatchState state = {0};
+  {
+    state.view = tex2d->view;
+  }
+  r_push_instance(inst, state);
 }
 
 internal void 
@@ -585,42 +715,6 @@ r_set_transform(f32 x, f32 y, f32 scale_x, f32 scale_y)
     r_state->context->lpVtbl->VSSetConstantBuffers(r_state->context, 0, 1, &r_state->constant_buffers[0]);
   }
   
-}
-
-internal void
-r_submit_batch(const R_QuadInstance *instance_data, u32 length, R_Handle texture)
-{
-  
-  //- nb: fill instance buffer
-  D3D11_MAPPED_SUBRESOURCE mapped;
-  {
-    r_state->context->lpVtbl->Map(r_state->context, (ID3D11Resource*)r_state->instance_buffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
-    CopyMemory(mapped.pData, instance_data, sizeof(R_QuadInstance) * length);
-    r_state->context->lpVtbl->Unmap(r_state->context, (ID3D11Resource*)r_state->instance_buffer, 0);
-  }
-  
-  //-nb: draw texture
-  R_Tex2D *tex2d = r_tex2d_from_handle(texture);
-  r_state->context->lpVtbl->PSSetShaderResources(r_state->context, 0, 1, &tex2d->view);
-  r_state->context->lpVtbl->DrawInstanced(r_state->context, 
-                                          4,             // indices,
-                                          length,        // num
-                                          0,             // start index loc
-                                          0);            // start instance loc
-}
-
-internal void
-r_draw_texture(R_Handle texture, f32 x, f32 y)
-{
-  R_Tex2D *tex2d = r_tex2d_from_handle(texture);
-  R_QuadInstance instance_data = 
-  {
-    {x, y}, 
-    {(float)tex2d->width, (float)tex2d->height}, 
-    R_UV_FULL,
-    {0xffffffff}
-  };
-  r_submit_batch(&instance_data, 1, texture);
 }
 
 internal R_Tex2D *
@@ -661,6 +755,33 @@ r_get_first_free_tex2d(Arena *arena)
   texture->generation += 1;
   return texture;
 }
+
+#if 0
+internal ID3D11Buffer *
+r_get_instance_scratch_buffer(u64 size)
+{
+  ID3D11Buffer *buffer = r_state->instance_buffer_64kb;
+  if(size > Kilobytes(64))
+  {
+    // nb create new MB-aligned buffer
+    u64 buffer_size = size;
+    buffer_size += Megabytes(1) - 1;
+    buffer_size -= buffer_size % Megabytes(1);
+    {
+      D3D11_BUFFER_DESC desc = {0};
+      {
+        desc.ByteWidth      = (u32)buffer_size;
+        desc.Usage          = D3D11_USAGE_DYNAMIC;
+        desc.BindFlags      = D3D11_BIND_VERTEX_BUFFER;
+        desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+      }
+      r_state->device->lpVtbl->CreateBuffer(r_state->device, &desc, 0, &buffer);
+    }
+    // TODO(nb): add to free-list and free every frame
+  }
+  return buffer;
+}
+#endif
 
 internal void
 r_create_gpu_texture(ID3D11Device3 *device,
@@ -739,7 +860,7 @@ r_tex2d_update_subregion(R_Handle handle,
   dest_box.front  = 0;
   dest_box.back   = 1;
   
-  // nb: widht of update block in bytes
+  // nb: width of update block in bytes
   u32 bytes_per_pixel = 4;
   u32 row_pitch = width * bytes_per_pixel;
   // nb: 2D texture doesn't care about depth

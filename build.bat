@@ -24,7 +24,7 @@ set SCHIZO_WARNINGS=-wd4201 -wd4200
 
 if "%RELEASE%"=="1" (
   if not exist release mkdir release
-  cl ..\src\main.c ..\res\app_icon.res /Ferelease/pico2.exe %SANE_WARNINGS% /nologo /W4 /WX /WX /GR- /EHa /arch:AVX2 -O2
+  cl ..\src\main.c ..\res\app_icon.res /Ferelease/pico.exe %SANE_WARNINGS% /nologo /W4 /WX /WX /GR- /EHa /arch:AVX2 -O2
   echo Building release
 ) else (
   cl ..\src\main.c ..\res\app_icon.res /Fepico.exe %SANE_WARNINGS% /nologo /W4 /WX /FC /Zi /GR- /EHa- /D_DEBUG

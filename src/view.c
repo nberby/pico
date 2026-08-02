@@ -11,12 +11,12 @@ global __declspec(thread) IWICImagingFactory *local_wic_factory = 0;
 global HANDLE threads[VIEW_NUM_THREADS];
 
 void
-view_init_threads()
+view_init_threads(Arena *arena)
 {
   AssertPow2(VIEW_THREAD_QUEUE_CAPACITY);
   Assert(VIEW_THREAD_QUEUE_CAPACITY > VIEW_NEIGHBOR_COUNT);
   
-  View_ThreadContext *thread_context = arena_push(view_state->arena, sizeof(View_ThreadContext));
+  View_ThreadContext *thread_context = arena_push(arena, sizeof(View_ThreadContext));
   thread_context->device = r_state->device;
   
   InitializeCriticalSectionAndSpinCount(&view_state->thread_work_queue.critical_section,   4000);
@@ -172,7 +172,7 @@ view_push_work(View_ThreadWorkQueue *queue, u32 idx, String8 filename, b32 shoul
 }
 
 void
-view_poll_result(View_ThreadResultQueue *queue)
+view_poll_result(Arena *arena, View_ThreadResultQueue *queue)
 {
   EnterCriticalSection(&queue->critical_section);
   while(queue->head != queue->tail) 
@@ -181,7 +181,7 @@ view_poll_result(View_ThreadResultQueue *queue)
     u32 idx = res.idx;
     
     // nb: get a texture pointer from the pool
-    R_Tex2D *texture = r_get_first_free_tex2d(r_state->arena);
+    R_Tex2D *texture = r_get_first_free_tex2d(arena);
     
     texture->width  = res.width;
     texture->height = res.height;
@@ -211,11 +211,9 @@ view_poll_result(View_ThreadResultQueue *queue)
 
 ////////////////////////////////
 internal void
-view_init()
+view_init(Arena *arena)
 {
-  Arena *arena = arena_alloc();
   view_state = arena_push(arena, sizeof(View_State));
-  view_state->arena = arena;
   
   HRESULT hr = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
   hr = CoCreateInstance(&CLSID_WICImagingFactory2, 
@@ -225,7 +223,7 @@ view_init()
                         (void**)&view_state->wic_factory);
   
 #if THREADING_ENABLED
-  view_init_threads();
+  view_init_threads(arena);
 #endif
 }
 
@@ -247,8 +245,6 @@ view_destroy()
       r_tex2d_release(view_state->images[idx].texture);
     }
   }
-  
-  arena_release(view_state->arena);
 }
 
 internal void
@@ -258,16 +254,9 @@ view_draw()
   if(img)
   {
     //- nb: draw the image centered
-    R_Tex2D *tex2d = r_tex2d_from_handle(img->texture);
-    R_QuadInstance instance_data = 
-    {
-      {view_state->current_offset.x, view_state->current_offset.y}, 
-      {view_state->current_size.x, view_state->current_size.y}, 
-      R_UV_FULL,
-      {0xffffffff}
-    };
-    
-    r_submit_batch(&instance_data, 1, img->texture);
+    r_draw_quad(view_state->current_offset.x, view_state->current_offset.y,
+                view_state->current_size.x, view_state->current_size.y,
+                0, 0, 65535, 65535, 0xffffffff, img->texture);
 #if 0    
     // constant buffer approach, probably way less efficient
     r_set_transform(view_state->offset.x, view_state->offset.y, view_state->scale, view_state->scale);
@@ -378,6 +367,7 @@ view_load_image(u32 idx)
                                   img->filename,
                                   &width,
                                   &height);
+    // TODO(nb): don't rely on this arena
     R_Handle texture = r_tex2d_alloc(r_state->arena, width, height, pixels);
     temp_end(temp);
     img->texture = texture;
@@ -403,7 +393,7 @@ view_unload_image(u32 idx)
 }
 
 internal void
-view_get_images_in_directory()
+view_get_images_in_directory(Arena *arena)
 {
   String8List list = {0};
   
@@ -429,14 +419,14 @@ view_get_images_in_directory()
       continue;
     }
     u64 len = wcslen(find_data.cFileName);
-    String8 string8 = str8_from_16_cstr(view_state->arena, find_data.cFileName, len);
+    String8 string8 = str8_from_16_cstr(arena, find_data.cFileName, len);
     
     //- nb: filter images
     for(u32 i = 0; i < ArraySize(extensions); i+=1)
     {
       if(str8_ends_with(string8, extensions[i], 1))
       {
-        str8_list_push(view_state->arena, &list, string8);
+        str8_list_push(arena, &list, string8);
         break;
       }
     }
@@ -446,7 +436,7 @@ view_get_images_in_directory()
   
   //- nb: load images
   // TODO(nb): dont load every image, load adjacent images only
-  view_state->images = arena_push_zero(view_state->arena, sizeof(View_Image) * list.count);
+  view_state->images = arena_push_zero(arena, sizeof(View_Image) * list.count);
   view_state->image_count = (u32)list.count;
   
   // nb: populate images

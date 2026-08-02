@@ -33,7 +33,7 @@ global int test_mode = 0;
 // TODO(nb): make thread local and use for multithreading?
 #define SCRATCH_POOL_SIZE 2
 global Arena *scratch_pool[SCRATCH_POOL_SIZE]; 
-
+global u64 scratch_used;
 // Pass a conflict arena
 internal Temp
 scratch_begin_conflict(Arena *conflict_arena)
@@ -77,6 +77,7 @@ scratch_begin()
 internal void
 scratch_end(Temp temp)
 {
+  scratch_used += temp.arena->pos;
   temp_end(temp);
 }
 
@@ -88,26 +89,26 @@ scratch_end(Temp temp)
 
 // TODO(nb): Get rid of this, or streamline it
 internal void
-debug_draw_arena_stat(Arena *arena, char *label, f32 x, f32 y, u32 color)
+debug_draw_arena_stat(Arena *arena, F_FontInstance *instance, Arena *arena_to_see, char *label, f32 x, f32 y, u32 color)
 {
-  ArenaStats stats = arena_get_stats(arena);
+  ArenaStats stats = arena_get_stats(arena_to_see);
   
   char buffer[256];
   int len = 0;
   if (stats.blocks > 1)
   {
-    len = sprintf_s(buffer, sizeof(buffer), "%s: %llu MB (%llu bytes) / %llu MB (%u blocks)", 
-                    label, stats.used / 1024/1024, stats.used, stats.reserved / 1024/1024, stats.blocks);
+    len = sprintf_s(buffer, sizeof(buffer), "%s: %.1f MB (%llu bytes) / %llu MB (%u blocks)", 
+                    label, (f32)stats.used / 1024/1024, stats.used, stats.reserved / 1024/1024, stats.blocks);
   }
   else
   {
-    len = sprintf_s(buffer, sizeof(buffer), "%s: %llu MB (%llu bytes) / %llu MB", 
-                    label, stats.used / 1024/1024, stats.used, stats.reserved / 1024/1024);
+    len = sprintf_s(buffer, sizeof(buffer), "%s: %.1f MB (%llu bytes) / %llu MB", 
+                    label, (f32)stats.used / 1024/1024, stats.used, stats.reserved / 1024/1024);
   }
   
   if (len > 0)
   {
-    f_draw_string_fallback((String8){ buffer, (u64)len }, x, y, color);
+    f_draw_string(arena, instance, (String8){ buffer, (u64)len }, x, y, color);
   }
 }
 
@@ -420,6 +421,9 @@ int WINAPI wWinMain(HINSTANCE hInstance,
   UNREFERENCED_PARAMETER(pCmdLine);
   const char *class_name = "pico";
   
+  Arena *arena       = arena_alloc();
+  Arena *frame_arena = arena_alloc();
+  
   ////////////////////////////////
   {
     
@@ -463,9 +467,9 @@ int WINAPI wWinMain(HINSTANCE hInstance,
     ////////////////////////////////
     
     //- nb: subsystem inits
-    r_init();
-    f_init();
-    view_init();
+    r_init(arena);
+    f_init(arena);
+    view_init(arena);
     ////////////////////////////////
     r_set_window(hwnd, 976, 680);
     
@@ -497,27 +501,17 @@ int WINAPI wWinMain(HINSTANCE hInstance,
   f64 current_fps       = 0.0;
   ////////////////////////////////
   
-  view_get_images_in_directory();
+  view_get_images_in_directory(arena);
   // TODO(nb): set to the image opened by the program
-  view_set_image(4);
+  view_set_image(0);
   
   //- nb: font stuff
-  F_FontFace *consolas = f_get_or_load_font_face(String("Consolas"), DWRITE_FONT_WEIGHT_REGULAR, DWRITE_FONT_STYLE_NORMAL);
-  F_FontFace *meiryo = f_get_or_load_font_face(String("Meiryo"), 0, 0);
+  F_FontFace *consolas = f_get_or_load_font_face(arena, String("Consolas"), DWRITE_FONT_WEIGHT_REGULAR, DWRITE_FONT_STYLE_NORMAL);
+  F_FontFace *meiryo = f_get_or_load_font_face(arena, String("Meiryo"), 0, 0);
   
-  F_FontInstance *consolas14 = f_get_or_load_font_instance(consolas, 14);
-  F_FontInstance *consolas20 = f_get_or_load_font_instance(consolas, 20);
-  F_FontInstance *meiryo20 = f_get_or_load_font_instance(meiryo, 20);
-  ////////////////////////////////
-  
-  R_QuadInstance box_data =
-  {
-    {20, 20},
-    {500, 100},
-    {127, 127, 127, 127},
-    0xff202020,
-    20.0
-  };
+  F_FontInstance *consolas12 = f_get_or_load_font_instance(arena, consolas, 12);
+  F_FontInstance *consolas20 = f_get_or_load_font_instance(arena, consolas, 20);
+  F_FontInstance *meiryo20 = f_get_or_load_font_instance(arena, meiryo, 20);
   
   ////////////////////////////////
   //- nb: message loop
@@ -534,33 +528,42 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       
       QueryPerformanceCounter(&p_frame_start);
       ////////////////////////////////
-      //- nb: clear screen
-      float colors[4] = {0.078f, 0.078f, 0.078f, 1.0f};
-      r_clear(colors);
-      ////////////////////////////////
-      
+      arena_clear(frame_arena);
+      r_begin_frame(frame_arena);
       f_frame();
       view_animate(p_delta);
       view_draw();
       
-      
-      r_submit_batch(&box_data, 1, f_state->atlas->texture);
-      
+      //- nb: draw scrollbar
+      {
+        if(view_state->image_count > 0)
+        {
+          f32 step        = (f32)r_state->width / view_state->image_count;
+          f32 start_point = (f32)(view_state->image_idx) * step;
+          if(view_state->image_idx + 1 != view_state->image_count)
+          {
+            r_draw_quad(start_point,         (f32)r_state->height - 10,
+                        (f32)r_state->width, (f32)r_state->height,
+                        127, 127, 127, 127, 0xff202020,
+                        f_state->atlas->texture);
+          }
+        }
+      }
       
 #if THREADING_ENABLED
-      view_poll_result(view_state->thread_context->result_queue);
+      view_poll_result(arena, view_state->thread_context->result_queue);
 #endif
       if(view_state->image_count == 0)
       {
-        f_draw_string_fallback(String("No images found in directory"), 0, 0, 0xffffffff);
+        f_draw_string_fallback(arena, String("No images found in directory"), 0, 0, 0xffffffff);
       }
       
       //- nb: Debug/test mode
       if(test_mode)
       {
-        f_draw_string(consolas14, String("actually caching different fonts now"), 400, 300, 0xffffffff);
-        f_draw_string(consolas20, String("actually caching different fonts now"), 400, 340, 0xffffffff);
-        
+        f_draw_string(arena, meiryo20, String("日本語テストテキスト"), 400, 260, 0xffffffff);
+        f_draw_string(arena, consolas12, String("actually caching different fonts now"), 400, 300, 0xffffffff);
+        f_draw_string(arena, consolas20, String("actually caching different fonts now"), 400, 340, 0xffffffff);
         
         //- nb: draw strings of images in folder
         {
@@ -568,22 +571,22 @@ int WINAPI wWinMain(HINSTANCE hInstance,
           for(u32 idx = 0; idx < view_state->image_count; idx++)
           {
             View_Image img = view_state->images[idx];
-            f_draw_string_fallback(img.filename, 0, (f32)ih, 0xffffffff);
+            f_draw_string_fallback(arena, img.filename, 0, (f32)ih, 0xffffffff);
             
             if(img.is_loaded != 0)
             {
-              f_draw_string_fallback(String("Loaded"), 100, (f32)ih, 0xff2f5fff);
+              f_draw_string_fallback(arena, String("Loaded"), 100, (f32)ih, 0xff2f5fff);
             }
             ih+=20;
           }
-          f_draw_string_fallback(String("CURRENT"), 160, (f32)view_state->image_idx * 20 + 140, 0xff2f5fff);
+          f_draw_string_fallback(arena, String("CURRENT"), 160, (f32)view_state->image_idx * 20 + 140, 0xff2f5fff);
         }
         
         //- nb: draw font atlases
         F_Atlas *atlas = f_state->atlas;
         for(u32 idx = 0; atlas != NULL; idx++)
         {
-          r_draw_texture(atlas->texture, (f32)(400 + idx * F_ATLAS_SIZE), 400);
+          r_draw_quad((f32)(400 + idx * F_ATLAS_SIZE), 400, F_ATLAS_SIZE, F_ATLAS_SIZE, 0, 0, 65535, 65535, 0xffffffff, atlas->texture);
           atlas = atlas->next;
         }
         
@@ -591,15 +594,15 @@ int WINAPI wWinMain(HINSTANCE hInstance,
         {
           if(view_state->is_animating)
           {
-            f_draw_string_fallback(String("Animating"), 700, 40, 0xff0000FF);
+            f_draw_string_fallback(arena, String("Animating"), 700, 40, 0xff0000FF);
           }
           
           char buff[128];
           u32 len = sprintf_s(buff, 128, "frame time: %f", p_delta);
-          f_draw_string_fallback(((String8){buff, len}), 700, 60, 0xffffffff);
+          f_draw_string_fallback(arena, ((String8){buff, len}), 700, 60, 0xffffffff);
           
           len = sprintf_s(buff, 128, "fps: %.3f", current_fps);
-          f_draw_string_fallback(((String8){buff, len}), 700, 80, 0xffffffff);
+          f_draw_string_fallback(arena, ((String8){buff, len}), 700, 80, 0xffffffff);
         }
         
         //- nb: draw arenas
@@ -607,25 +610,25 @@ int WINAPI wWinMain(HINSTANCE hInstance,
           f32 y = 20.0f;
           f32 line_height = 20.0f;
           u32 text_color = 0xffffffff;
-          debug_draw_arena_stat(r_state->arena,        "r_state->arena",        0, y, text_color); y += line_height;
-          debug_draw_arena_stat(f_state->arena,        "f_state->arena",        0, y, text_color); y += line_height;
-          debug_draw_arena_stat(f_state->frame_arena,  "f_state->frame_arena",  0, y, text_color); y += line_height;
-          debug_draw_arena_stat(view_state->arena,      "view_state->arena",      0, y, text_color); y += line_height;
-          
-          debug_draw_arena_stat(scratch_pool[0],      "scratch_pool[0]",      0, y, text_color); y += line_height;
-          debug_draw_arena_stat(scratch_pool[1],      "scratch_pool[1]",      0, y, text_color); y += line_height;
-        }
+          debug_draw_arena_stat(arena, consolas12, arena,                "arena",  0, y, text_color); y += line_height;
+          debug_draw_arena_stat(arena, consolas12, frame_arena,          "frame_arena",  0, y, text_color); y += line_height;
+          debug_draw_arena_stat(arena, consolas12, scratch_pool[0],      "scratch_pool[0]",        0, y, text_color); y += line_height;
+          debug_draw_arena_stat(arena, consolas12, scratch_pool[1],      "scratch_pool[1]",        0, y, text_color); y += line_height;}
         
         {
           char buff[64];
-          u32 len = sprintf_s(buff, 64, "glyphs: %llu", counter);
-          f_draw_string_fallback((String8){buff, len}, 700, 100, 0xffffffff);
+          u32 len = sprintf_s(buff, 64, "glyphs: %llu", glyph_counter);
+          f_draw_string_fallback(arena, (String8){buff, len}, 700, 100, 0xffffffff);
+          len = sprintf_s(buff, 64, "draw calls: %d", r_state->batch_count);
+          f_draw_string_fallback(arena, (String8){buff, len}, 700, 120, 0xffffffff);
+          len = sprintf_s(buff, 64, "scratch used: %llu (%.1f MB)",scratch_used, (f32)scratch_used/1024/1024);
+          f_draw_string_fallback(arena, (String8){buff, len}, 700, 140, 0xffffffff);
         }
       }
       
+      scratch_used = 0;
       ////////////////////////////////
-      
-      r_present();
+      r_end_frame();
       ////////////////////////////////
       
       //- nb: calculate frame time
@@ -662,5 +665,9 @@ int WINAPI wWinMain(HINSTANCE hInstance,
   view_destroy();
   f_destroy();
   r_destroy();
+  
+  arena_release(frame_arena);
+  arena_release(arena);
   return 0;
 }
+

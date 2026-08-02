@@ -4,8 +4,17 @@
 #define COREUTIL_H
 
 #include <intrin.h>
+
+#if defined(_DEBUG)
 #define Assert(cond) do{ if(!(cond)) __debugbreak(); } while(0)
 #define AssertPow2(x) Assert(x > 0 && ( x & (x - 1)) == 0)
+#define AssertHR(hr) Assert(SUCCEEDED(hr))
+#else
+#define Assert(x) 
+#define AssertPow2(x)
+#define AssertHR(x) 
+#endif //_DEBUG
+
 #define Alert(message) MessageBox(0, message, "Alert", MB_OK)
 
 #define SafeRelease(COM) \

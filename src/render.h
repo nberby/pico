@@ -9,7 +9,6 @@
 // nb: full range of the UV
 #define R_UV_FULL {0, 0, 65535, 65535}
 
-
 typedef struct R_TransformCB R_TransformCB;
 struct R_TransformCB
 {
@@ -27,13 +26,28 @@ struct R_Vertex
 typedef struct R_QuadInstance R_QuadInstance;
 struct R_QuadInstance
 {
-  Vec2 ipos;       // instance position in pixels
-  Vec2 isize;      // size in pixels, scales the quad
-  u16 iuv_rect[4]; // UV rect
-  u32 iuv_col;     // color 0xAABBGGRR
-  f32 iradius;     // radius
+  Vec2 ipos;       // NOTE(nb):  instance position in pixels
+  Vec2 isize;      // NOTE(nb): size in pixels, scales the quad
+  u16 iuv_rect[4]; // NOTE(nb): UV rect
+  u32 iuv_col;     // NOTE(nb): color 0xAABBGGRR
+  f32 iradius;     // NOTE(nb):  radius
 };
 #pragma pack(pop)
+
+typedef struct R_BatchState R_BatchState;
+struct R_BatchState
+{
+  ID3D11ShaderResourceView *view;
+  // blend mode, scissor etc
+};
+
+typedef struct R_Batch R_Batch;
+struct R_Batch
+{
+  R_BatchState state;
+  u32 instance_offset; 
+  u32 instance_count;
+};
 
 // TODO(nb): implement this
 typedef union R_Handle R_Handle;
@@ -59,14 +73,14 @@ struct R_Tex2D
 typedef struct R_State R_State;
 struct R_State
 {
-  Arena                   *arena;
-  HWND                     hwnd;
-  R_Tex2D                 *first_free_tex2d;
+  Arena                  *arena;
+  HWND                    hwnd;
+  R_Tex2D                *first_free_tex2d;
   
   //- nb: window
-  IDXGISwapChain1         *swapchain;
-  ID3D11Texture2D         *framebuffer;
-  ID3D11RenderTargetView  *framebuffer_rtv;
+  IDXGISwapChain1        *swapchain;
+  ID3D11Texture2D        *framebuffer;
+  ID3D11RenderTargetView *framebuffer_rtv;
   u32                     width;
   u32                     height;
   D3D11_VIEWPORT          viewport;
@@ -97,17 +111,32 @@ struct R_State
   ID3D11DepthStencilState *plain_depth_stencil;
   ////////////////////////////////
   
+  //- nb: batching
+  R_QuadInstance         *instances;
+  u32                     instance_count;
+  u32                     instance_capacity;
+  R_Batch                *batches;
+  u32                     batch_count;
+  u32                     batch_capacity;
+  
   //- nb: shaders
   ID3D11VertexShader      *vertex_shaders[1];
   ID3D11InputLayout       *input_layouts[1];
   ID3D11PixelShader       *pixel_shaders[1];
   ID3D11Buffer            *constant_buffers[1];
+  
+  //- nb: buffers
   ID3D11Buffer            *vertex_buffer;
+  ID3D11Buffer            *instance_buffer_2mb;
+  
+  // TODO(nb): find a use for these
+  //ID3D11Buffer            *first_buffer_to_free;
+  //ID3D11Buffer            *last_buffer_to_free;
   //ID3D11Buffer            *index_buffer;
-  ID3D11Buffer            *instance_buffer;
+  //ID3D11Buffer            *instance_buffer_64kb;
 };
 
-internal void r_init();
+internal void r_init(Arena *arena);
 internal void r_destroy();
 internal void r_create_device_resources();
 internal void r_create_size_dependent_resources();
@@ -116,12 +145,16 @@ internal void r_window_size_changed(u32 width, u32 height);
 internal void r_handle_device_lost();
 
 internal void r_set_transform(f32 x, f32 y, f32 scale_x, f32 scale_y);
-internal void r_submit_batch(const R_QuadInstance *data, u32 data_len, R_Handle texture);
-internal void r_draw_texture(R_Handle texture, f32 x, f32 y);
-internal void r_clear(const float *color);
-internal void r_present();
+
+internal void r_begin_frame();
+internal void r_end_frame();
+
+internal void r_render_pass(R_Batch *batches, u32 batch_count, R_QuadInstance *cpu_instances, u32 instance_count);
+internal void r_push_instance(R_QuadInstance instance, R_BatchState state);
+internal void r_draw_quad(f32 x, f32 y, f32 w, f32 h, u16 u, u16 v, u16 uw, u16 vh, u32 color, R_Handle texture);
 
 internal R_Tex2D *r_get_first_free_tex2d();
+//internal ID3D11Buffer *r_get_instance_scratch_buffer(u64 size);
 internal void r_create_gpu_texture(ID3D11Device3 *device, u32 width, u32 height, u8 *data,
                                    ID3D11Texture2D **texture, ID3D11ShaderResourceView **view);
 internal R_Handle r_tex2d_alloc(Arena *arena, u32 w, u32 h, u8 *data);

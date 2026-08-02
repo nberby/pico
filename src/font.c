@@ -5,18 +5,16 @@
 #pragma comment(lib, "gdi32")
 #pragma comment(lib, "dwrite")
 
-local_persist u64 counter = 0;
+local_persist u64 glyph_counter = 0;
 
 internal void 
 f_frame()
 {
-  arena_clear(f_state->frame_arena);
-  counter = 0;
+  glyph_counter = 0;
 }
 
-
 internal void
-f_draw_string(F_FontInstance *instance, String8 string, f32 start_x, f32 start_y, u32 color)
+f_draw_string(Arena *arena, F_FontInstance *instance, String8 string, f32 start_x, f32 start_y, u32 color)
 {
   if(!instance)
   {
@@ -28,79 +26,43 @@ f_draw_string(F_FontInstance *instance, String8 string, f32 start_x, f32 start_y
     return;
   }
   
-  R_QuadInstance *instance_data = arena_push(f_state->frame_arena, sizeof(R_QuadInstance) * string.size);
-  
-  u32 active_atlas_id = 0;
-  R_Handle active_texture = {0};
-  u32 batch_start_idx  = 0;
-  u32 instance_count   = 0;
-  f32 cursor_x         = start_x;
-  
   Temp temp = scratch_begin();
-  String32 str32 = str32_from_8(temp.arena, string);
-  
-  while(instance_count < str32.size)
+  String32 codepoints = str32_from_8(temp.arena, string);
+  f32 cursor_x = start_x;
+  for(u64 i = 0; i < codepoints.size; i += 1)
   {
-    F_GlyphNode *node = f_get_or_insert_glyph(instance, str32.str[instance_count], NULL);
-    if(instance_count > 0 && node->atlas_id != active_atlas_id)
-    {
-      u32 batch_size = instance_count - batch_start_idx;
-      r_submit_batch(&instance_data[batch_start_idx], batch_size, active_texture);
-      OutputDebugString("[Info] f_draw_string(): Flushing batch\n");
-      // nb: start a new batch
-      batch_start_idx = instance_count;
-    }
-    
-    // TODO(nb): Better batching. We are currently storing
-    // both the texture AND an atlas id
-    active_texture = node->atlas_texture;
-    active_atlas_id = node->atlas_id;
-    
+    F_GlyphNode   *node  = f_get_or_insert_glyph(arena, instance, codepoints.str[i], 0);
     F_GlyphMetrics glyph = node->glyph_metrics;
-    f32 x = cursor_x + (f32)glyph.left_bearing;
-    f32 y = start_y + (f32)glyph.top_bearing;
-    u16 uv_w = glyph.u1 - glyph.u0;
-    u16 uv_h = glyph.v1 - glyph.v0;
+    f32 x    = cursor_x  + (f32)glyph.left_bearing;
+    f32 y    = start_y   + (f32)glyph.top_bearing;
+    u16 uv_w = glyph.u1  - glyph.u0;
+    u16 uv_h = glyph.v1  - glyph.v0;
     
-    instance_data[instance_count] = 
-    (R_QuadInstance)
-    {
-      {x, y},
-      {(f32)glyph.width, (f32)glyph.height}, 
-      {glyph.u0, glyph.v0, uv_w, uv_h},
-      {color}
-    };
-    instance_count++;
+    r_draw_quad(x, y, (f32)glyph.width, (f32)glyph.height, glyph.u0, glyph.v0, uv_w, uv_h, color, node->atlas_texture);
     cursor_x += (f32)glyph.advance;
+    glyph_counter += 1;
   }
-  if(instance_count > batch_start_idx)
-  {
-    u32 batch_size = instance_count - batch_start_idx;
-    counter += instance_count;
-    r_submit_batch(&instance_data[batch_start_idx], batch_size, active_texture);
-  }
-  
   scratch_end(temp);
 }
 
 internal void
-f_draw_string_fallback(String8 string, f32 x, f32 y, u32 color)
+f_draw_string_fallback(Arena *arena, String8 string, f32 x, f32 y, u32 color)
 {
-  f_draw_string(f_state->fallback_font_instance, string, x, y, color);
+  f_draw_string(arena, f_state->fallback_font_instance, string, x, y, color);
 }
 
 // TODO(nb): CJK support
 internal void 
-f_init()
+f_init(Arena *arena)
 {
+  if(!arena)
+  {
+    return;
+  }
   AssertPow2(F_GLYPH_MAP_SIZE);
   AssertPow2(F_FONT_FACE_MAP_SIZE);
   AssertPow2(F_FONT_INSTANCE_MAP_SIZE);
-  
-  Arena *arena = arena_alloc();
   f_state = arena_push(arena, sizeof(F_State));
-  f_state->arena = arena;
-  f_state->frame_arena = arena_alloc();
   
   f_state->font_face_map     = arena_push(arena, sizeof(F_FontFaceNode*)     * F_FONT_FACE_MAP_SIZE);
   f_state->font_instance_map = arena_push(arena, sizeof(F_FontInstanceNode*) * F_FONT_INSTANCE_MAP_SIZE);
@@ -197,12 +159,12 @@ f_init()
   IDWriteFactory_GetSystemFontCollection(f_state->factory, &system_collection, FALSE);
   f_state->system_collection = system_collection;
   
-  f_state->fallback_font_face = f_get_or_load_font_face(String("Segoe UI"), DWRITE_FONT_WEIGHT_REGULAR, DWRITE_FONT_STYLE_NORMAL);
-  f_state->fallback_font_instance = f_get_or_load_font_instance(f_state->fallback_font_face, 16);
+  f_state->fallback_font_face = f_get_or_load_font_face(arena, String("Segoe UI"), DWRITE_FONT_WEIGHT_REGULAR, DWRITE_FONT_STYLE_NORMAL);
+  f_state->fallback_font_instance = f_get_or_load_font_instance(arena, f_state->fallback_font_face, 16);
   Assert(f_state->fallback_font_face);
   Assert(f_state->fallback_font_instance);
   ////////////////////////////////
-  f_atlas_alloc();
+  f_atlas_alloc(arena);
 }
 
 internal void
@@ -242,21 +204,18 @@ f_destroy()
     f_state->atlas = f_state->atlas->next;
     f_state->atlas_count--;
   }
-  ////////////////////////////////
-  arena_release(f_state->frame_arena);
-  arena_release(f_state->arena);
 }
 
 internal F_Atlas*
-f_atlas_alloc()
+f_atlas_alloc(Arena *arena)
 {
   OutputDebugString("[Info] f_atlas_alloc(): Atlas allocated\n");
   
-  F_Atlas *atlas = arena_push(f_state->arena, sizeof(F_Atlas));
+  F_Atlas *atlas = arena_push(arena, sizeof(F_Atlas));
   {
     atlas->next = NULL;
-    atlas->texture = r_tex2d_alloc(f_state->arena, F_ATLAS_SIZE, F_ATLAS_SIZE, 0);
-    atlas->cpu_buffer = arena_push(f_state->arena, F_ATLAS_SIZE * F_ATLAS_SIZE * 4);
+    atlas->texture = r_tex2d_alloc(arena, F_ATLAS_SIZE, F_ATLAS_SIZE, 0);
+    atlas->cpu_buffer = arena_push(arena, F_ATLAS_SIZE * F_ATLAS_SIZE * 4);
     atlas->shelf_x = 0;
     atlas->shelf_y = 0;
     atlas->shelf_h = 0;
@@ -295,7 +254,7 @@ f_atlas_alloc()
 }
 
 internal F_GlyphNode *
-f_get_or_insert_glyph(F_FontInstance *instance, u32 codepoint, BOOL *inserted)
+f_get_or_insert_glyph(Arena *arena, F_FontInstance *instance, u32 codepoint, BOOL *inserted)
 {
   u32 bucket_idx = IndexMask(codepoint, F_GLYPH_MAP_SIZE);
   F_GlyphNode **curr = &instance->glyph_map[bucket_idx];
@@ -315,10 +274,10 @@ f_get_or_insert_glyph(F_FontInstance *instance, u32 codepoint, BOOL *inserted)
   }
   
   // nb: no hits, rasterize it and insert
-  F_GlyphNode *node = arena_push(f_state->arena, sizeof(F_GlyphNode));
+  F_GlyphNode *node = arena_push(arena, sizeof(F_GlyphNode));
   node->next = NULL;
   node->codepoint = codepoint;
-  f_raster_glyph(instance, node);
+  f_raster_glyph(arena, instance, node);
   *curr = node;
   if(inserted != NULL)
   {
@@ -329,7 +288,7 @@ f_get_or_insert_glyph(F_FontInstance *instance, u32 codepoint, BOOL *inserted)
 
 // TODO(nb): multiple entries per codepoint, allows for different fonts etc.
 internal void
-f_raster_glyph(F_FontInstance *instance, F_GlyphNode *node)
+f_raster_glyph(Arena *arena, F_FontInstance *instance, F_GlyphNode *node)
 {
   IDWriteFontFace *font_face = NULL;
   if(!instance)
@@ -398,7 +357,7 @@ f_raster_glyph(F_FontInstance *instance, F_GlyphNode *node)
   }
   if(atlas->shelf_y + padded_h > F_ATLAS_SIZE)
   {
-    atlas = f_atlas_alloc();
+    atlas = f_atlas_alloc(arena);
   }
   if(padded_h > atlas->shelf_h)
   {
@@ -430,8 +389,6 @@ f_raster_glyph(F_FontInstance *instance, F_GlyphNode *node)
   }
   
   {
-    // TODO(nb): better atlas count system
-    node->atlas_id = f_state->atlas_count - 1;
     node->atlas_texture = atlas->texture;
     node->glyph_metrics = metrics;
   }
@@ -468,7 +425,7 @@ f_raster_glyph(F_FontInstance *instance, F_GlyphNode *node)
   u8 *src_pixels = (u8*)dib.dsBm.bmBits;
   u32 src_pitch  = dib.dsBm.bmWidthBytes;
   
-  Temp temp = temp_begin(f_state->arena);
+  Temp temp = temp_begin(arena);
   u8 *upload_buffer = arena_push(temp.arena, padded_w * padded_h * 4);
   
   for(u32 y = 0; y < padded_h; y++)
@@ -506,21 +463,21 @@ f_raster_glyph(F_FontInstance *instance, F_GlyphNode *node)
 }
 
 internal void
-f_raster_glyphs(F_FontInstance *instance, String8 string)
+f_raster_glyphs(Arena *arena, F_FontInstance *instance, String8 string)
 {
   Temp temp = scratch_begin();
   String32 str32 = str32_from_8(temp.arena, string);
   u64 i = 0;
   while(i < str32.size)
   {
-    f_get_or_insert_glyph(instance, str32.str[i], NULL);
+    f_get_or_insert_glyph(arena, instance, str32.str[i], NULL);
     i++;
   }
   scratch_end(temp);
 }
 
 internal F_FontInstance *
-f_get_or_load_font_instance(F_FontFace *face, u32 size)
+f_get_or_load_font_instance(Arena *arena, F_FontFace *face, u32 size)
 {
   //- nb: get the font instance hash
   struct 
@@ -548,13 +505,13 @@ f_get_or_load_font_instance(F_FontFace *face, u32 size)
   }
   
   //- nb: no hits, load font
-  F_FontInstanceNode *node = arena_push(f_state->arena, sizeof(F_FontInstanceNode));
+  F_FontInstanceNode *node = arena_push(arena, sizeof(F_FontInstanceNode));
   {
     node->key = font_instance_hash;
     node->font_instance.font_face = face;
     node->font_instance.size      = size;
     // nb: allocate buckets for the glyphs
-    node->font_instance.glyph_map = arena_push(f_state->arena, sizeof(F_GlyphNode*) * F_GLYPH_MAP_SIZE);
+    node->font_instance.glyph_map = arena_push(arena, sizeof(F_GlyphNode*) * F_GLYPH_MAP_SIZE);
   }
   
   *curr = node;
@@ -562,7 +519,7 @@ f_get_or_load_font_instance(F_FontFace *face, u32 size)
 }
 
 internal F_FontFace *
-f_get_or_load_font_face(String8 family_name, u32 weight, u32 style)
+f_get_or_load_font_face(Arena *arena, String8 family_name, u32 weight, u32 style)
 {
   //- nb: get font face hash
   XXH64_state_t hash_state;
@@ -593,7 +550,7 @@ f_get_or_load_font_face(String8 family_name, u32 weight, u32 style)
   }
   
   //- nb: no hits, load font
-  Temp temp = temp_begin(f_state->arena);
+  Temp temp = temp_begin(arena);
   String16 family_name16 = str16_from_8(temp.arena, family_name);
   u32 index = 0;
   b32 exists = FALSE;
@@ -631,13 +588,13 @@ f_get_or_load_font_face(String8 family_name, u32 weight, u32 style)
   // NOTE(nb): We need to copy the family name to permanent storage
   String8 family_name_copy = {0};
   {
-    family_name_copy.str = arena_push(f_state->arena, family_name.size + 1);
+    family_name_copy.str = arena_push(arena, family_name.size + 1);
     family_name_copy.size = family_name.size;
     CopyMemory(family_name_copy.str, family_name.str, family_name.size + 1);
   };
   
   //- nb: insert new font face node into cache
-  F_FontFaceNode *node = arena_push(f_state->arena, sizeof(F_FontFaceNode));
+  F_FontFaceNode *node = arena_push(arena, sizeof(F_FontFaceNode));
   {
     node->font_face.family_name = family_name_copy;
     node->font_face.dwrite_font_face = dwrite_font_face;

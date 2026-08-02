@@ -4,7 +4,7 @@
 #define VIEW_H
 
 /*TODO(nb):
-1. Need an eviction sytsem for images that no longer need to be loaded. Maybe this should
+1. Need an eviction system for images that no longer need to be loaded. Maybe this should
 -  should be slightly more lenient than the neighbor_depth used for loading? Let's say
 -  I load the 3 closest pictures to the current cursor, but only start evicting images
 -  that are further than 3*2 from the cursor? Something like that.
@@ -86,7 +86,7 @@ void view_init_threads();
 void view_destroy_threads();
 DWORD WINAPI view_thread_proc(LPVOID *param);
 b32 view_push_work(View_ThreadWorkQueue *queue, u32 idx, String8 filename, b32 should_kill);
-void view_poll_result(View_ThreadResultQueue *queue);
+void view_poll_result(Arena *arena, View_ThreadResultQueue *queue);
 #endif //THREADING_ENABLED
 
 ////////////////////////////////
@@ -103,20 +103,19 @@ struct View_Image
 typedef struct View_State View_State;
 struct View_State
 {
-  Arena              *arena;
   IWICImagingFactory *wic_factory;
   
   //- nb: scene context
   //String8List        file_list;
-  View_Image          *images;
-  u32                image_count;
-  u32                image_idx;
+  View_Image         *images;
+  u32                 image_count;
+  u32                 image_idx;
   
 #if THREADING_ENABLED
   //- nb: threading
   View_ThreadContext     *thread_context;
-  View_ThreadWorkQueue   thread_work_queue;
-  View_ThreadResultQueue thread_result_queue;
+  View_ThreadWorkQueue    thread_work_queue;
+  View_ThreadResultQueue  thread_result_queue;
 #endif
   
   //- nb: display data
@@ -130,7 +129,7 @@ struct View_State
 
 // TODO(nb): a cleanup function for when loading a different folder than theone the process spawned in
 
-internal void view_init();
+internal void view_init(Arena *arena);
 internal void view_destroy();
 internal void view_draw();
 internal void view_animate();
@@ -140,7 +139,7 @@ internal void *view_load_file(Arena *arena, IWICImagingFactory *factory, String8
 
 internal void view_load_image(u32 idx);
 internal void view_unload_image(u32 idx);
-internal void view_get_images_in_directory();
+internal void view_get_images_in_directory(Arena *arena);
 // nb: sets the active image 
 internal void view_set_image(u32 idx);
 internal iVec2 view_get_image_size(View_Image *image);
