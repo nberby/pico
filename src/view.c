@@ -67,8 +67,8 @@ view_destroy_threads()
     View_Image *img = &view_state->images[res.idx];
     img->is_loaded = 0;
     img->is_processing = 0;
-    SAFE_RELEASE(res.texture);
-    SAFE_RELEASE(res.view);
+    SafeRelease(res.texture);
+    SafeRelease(res.view);
     queue->head++;
   }
 }
@@ -142,7 +142,7 @@ view_thread_proc(LPVOID *param)
     LeaveCriticalSection(&ctx->result_queue->critical_section);
   }
   
-  SAFE_RELEASE(local_wic_factory);
+  SafeRelease(local_wic_factory);
   arena_release(local_arena);
   CoUninitialize();
   return 0;
@@ -237,7 +237,7 @@ view_destroy()
   view_destroy_threads();
 #endif
   
-  SAFE_RELEASE(view_state->wic_factory);
+  SafeRelease(view_state->wic_factory);
   CoUninitialize();
   
   for(u32 idx = 0; idx < view_state->image_count; idx += 1)
@@ -259,7 +259,7 @@ view_draw()
   {
     //- nb: draw the image centered
     R_Tex2D *tex2d = r_tex2d_from_handle(img->texture);
-    InstanceData instance_data = 
+    R_QuadInstance instance_data = 
     {
       {view_state->current_offset.x, view_state->current_offset.y}, 
       {view_state->current_size.x, view_state->current_size.y}, 

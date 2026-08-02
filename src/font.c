@@ -28,7 +28,7 @@ f_draw_string(F_FontInstance *instance, String8 string, f32 start_x, f32 start_y
     return;
   }
   
-  InstanceData *instance_data = arena_push(f_state->frame_arena, sizeof(InstanceData) * string.size);
+  R_QuadInstance *instance_data = arena_push(f_state->frame_arena, sizeof(R_QuadInstance) * string.size);
   
   u32 active_atlas_id = 0;
   R_Handle active_texture = {0};
@@ -63,7 +63,7 @@ f_draw_string(F_FontInstance *instance, String8 string, f32 start_x, f32 start_y
     u16 uv_h = glyph.v1 - glyph.v0;
     
     instance_data[instance_count] = 
-    (InstanceData)
+    (R_QuadInstance)
     {
       {x, y},
       {(f32)glyph.width, (f32)glyph.height}, 

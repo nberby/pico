@@ -6,30 +6,11 @@
 #pragma comment(lib, "dxguid")
 //#pragma comment(lib, "d3dcompiler")
 
-#define SAFE_RELEASE(COM) \
-do{\
-if(COM != NULL) {\
-(COM)->lpVtbl->Release(COM);\
-COM = NULL;\
-}\
-}while(0)
-
 ////////////////////////////////
-typedef struct TransformBuffer TransformBuffer;
-struct TransformBuffer
-{
-  Mat4 transform;
-};
 
-typedef struct Vertex Vertex;
-struct Vertex
-{
-  Vec3 pos;
-  Vec3 tex;
-};
 ////////////////////////////////
 //~ nb: Input layout elements
-D3D11_INPUT_ELEMENT_DESC r_d3d11_ilay_elements[] =
+global D3D11_INPUT_ELEMENT_DESC r_d3d11_ilay_elements[] =
 {
   // Per-vertex data
   { "POS", 0, DXGI_FORMAT_R32G32B32_FLOAT,    0,                            0, D3D11_INPUT_PER_VERTEX_DATA, 0},
@@ -72,51 +53,51 @@ r_destroy()
     r_state->context->lpVtbl->ClearState(r_state->context);
     r_state->context->lpVtbl->Flush(r_state->context);
   }
-  SAFE_RELEASE(r_state->framebuffer_rtv);
-  SAFE_RELEASE(r_state->framebuffer);
-  SAFE_RELEASE(r_state->swapchain);
+  SafeRelease(r_state->framebuffer_rtv);
+  SafeRelease(r_state->framebuffer);
+  SafeRelease(r_state->swapchain);
   
   //- nb: white texture
-  SAFE_RELEASE(r_tex2d_white.view);
-  SAFE_RELEASE(r_tex2d_error.view);
-  SAFE_RELEASE(r_tex2d_white.texture);
-  SAFE_RELEASE(r_tex2d_error.texture);
+  SafeRelease(r_tex2d_white.view);
+  SafeRelease(r_tex2d_error.view);
+  SafeRelease(r_tex2d_white.texture);
+  SafeRelease(r_tex2d_error.texture);
   
   //- nb: shader frees
-  SAFE_RELEASE(r_state->constant_buffers[0]);
-  SAFE_RELEASE(r_state->pixel_shaders[0]);
-  SAFE_RELEASE(r_state->input_layouts[0]);
-  SAFE_RELEASE(r_state->vertex_shaders[0]);
+  SafeRelease(r_state->constant_buffers[0]);
+  SafeRelease(r_state->pixel_shaders[0]);
+  SafeRelease(r_state->input_layouts[0]);
+  SafeRelease(r_state->vertex_shaders[0]);
   
   //- nb: buffers
-  SAFE_RELEASE(r_state->vertex_buffer);
-  SAFE_RELEASE(r_state->index_buffer);
-  SAFE_RELEASE(r_state->instance_buffer);
+  SafeRelease(r_state->vertex_buffer);
+  //SafeRelease(r_state->index_buffer);
+  SafeRelease(r_state->instance_buffer);
   
   //- nb: depth/stencil states
-  SAFE_RELEASE(r_state->plain_depth_stencil);
-  SAFE_RELEASE(r_state->noop_depth_stencil);
+  SafeRelease(r_state->plain_depth_stencil);
+  SafeRelease(r_state->noop_depth_stencil);
   
   //- nb: samplers
-  SAFE_RELEASE(r_state->linear_sampler);
-  SAFE_RELEASE(r_state->point_sampler);
+  SafeRelease(r_state->linear_sampler);
+  SafeRelease(r_state->point_sampler);
   
   //- nb: blend states
-  SAFE_RELEASE(r_state->no_blend_state);
-  SAFE_RELEASE(r_state->main_blend_state);
+  SafeRelease(r_state->no_blend_state);
+  SafeRelease(r_state->main_blend_state);
   
-  SAFE_RELEASE(r_state->main_rasterizer);
+  SafeRelease(r_state->main_rasterizer);
   
   //- nb: dxgi
-  SAFE_RELEASE(r_state->dxgi_device);
-  SAFE_RELEASE(r_state->dxgi_adapter);
-  SAFE_RELEASE(r_state->dxgi_factory);
+  SafeRelease(r_state->dxgi_device);
+  SafeRelease(r_state->dxgi_adapter);
+  SafeRelease(r_state->dxgi_factory);
   
   // nb: d3d contexts
-  SAFE_RELEASE(r_state->context);
-  SAFE_RELEASE(r_state->device);
-  SAFE_RELEASE(r_state->base_context);
-  SAFE_RELEASE(r_state->base_device);
+  SafeRelease(r_state->context);
+  SafeRelease(r_state->device);
+  SafeRelease(r_state->base_context);
+  SafeRelease(r_state->base_device);
   
   arena_release(r_state->arena);
 }
@@ -312,7 +293,7 @@ r_create_device_resources()
     {
       D3D11_BUFFER_DESC desc = {0};
       {
-        desc.ByteWidth      = sizeof(TransformBuffer);
+        desc.ByteWidth      = sizeof(R_TransformCB);
         desc.ByteWidth     += 15;
         desc.ByteWidth     -= desc.ByteWidth % 16;
         desc.Usage          = D3D11_USAGE_DYNAMIC;
@@ -327,13 +308,13 @@ r_create_device_resources()
   // nb: build vertex buffers
   {
     // we want a basic quad 
-    Vertex vertices[] =
+    R_Vertex vertices[] =
     {
       //  Position (XYZ)          UV (UVW)
       { { 0.0f, 0.0f, 0.0f},  {0.0f, 0.0f, 0.0f}}, // Top-Left
       { { 1.0f, 0.0f, 0.0f},  {1.0f, 0.0f, 0.0f}}, // Top-Right
-      { { 1.0f, 1.0f, 0.0f},  {1.0f, 1.0f, 0.0f}}, // Bottom-Right
       { { 0.0f, 1.0f, 0.0f},  {0.0f, 1.0f, 0.0f}}, // Bottom-Left
+      { { 1.0f, 1.0f, 0.0f},  {1.0f, 1.0f, 0.0f}}, // Bottom-Right
     };
     D3D11_BUFFER_DESC desc = {0};
     {
@@ -345,22 +326,24 @@ r_create_device_resources()
     r_state->device->lpVtbl->CreateBuffer(r_state->device, &desc, &data, &r_state->vertex_buffer);
   }
   
-  // nb: build index buffer
-  {
-    uint32_t indices[] =
+  /*
+    // nb: build index buffer
     {
-      0, 1, 2,
-      2, 3, 0
-    };
-    D3D11_BUFFER_DESC desc = {0};
-    {
-      desc.ByteWidth = sizeof(indices);
-      desc.Usage = D3D11_USAGE_IMMUTABLE;
-      desc.BindFlags = D3D11_BIND_INDEX_BUFFER;
+      uint32_t indices[] =
+      {
+        0, 1, 2,
+        2, 3, 0
+      };
+      D3D11_BUFFER_DESC desc = {0};
+      {
+        desc.ByteWidth = sizeof(indices);
+        desc.Usage = D3D11_USAGE_IMMUTABLE;
+        desc.BindFlags = D3D11_BIND_INDEX_BUFFER;
+      }
+      D3D11_SUBRESOURCE_DATA data= {indices};
+      r_state->device->lpVtbl->CreateBuffer(r_state->device, &desc, &data, &r_state->index_buffer);
     }
-    D3D11_SUBRESOURCE_DATA data= {indices};
-    r_state->device->lpVtbl->CreateBuffer(r_state->device, &desc, &data, &r_state->index_buffer);
-  }
+    */
   
   // nb: build instance buffer
   {
@@ -369,7 +352,7 @@ r_create_device_resources()
       D3D11_BUFFER_DESC desc = {0};
       {
         // TODO(nb): update instance buffer size at will?
-        desc.ByteWidth      = sizeof(InstanceData) * R_MAX_INSTANCE_DATA_COUNT; 
+        desc.ByteWidth      = Kilobytes(64);; 
         desc.Usage          = D3D11_USAGE_DYNAMIC;
         desc.BindFlags      = D3D11_BIND_VERTEX_BUFFER;
         desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
@@ -387,8 +370,8 @@ r_create_window_size_dependent_resources()
   Assert(r_state->hwnd);
   
   r_state->context->lpVtbl->OMSetRenderTargets(r_state->context, 0, NULL, NULL);
-  SAFE_RELEASE(r_state->framebuffer_rtv);
-  SAFE_RELEASE(r_state->framebuffer);
+  SafeRelease(r_state->framebuffer_rtv);
+  SafeRelease(r_state->framebuffer);
   
   r_state->context->lpVtbl->Flush(r_state->context);
   
@@ -478,12 +461,12 @@ r_create_window_size_dependent_resources()
   r_state->context->lpVtbl->OMSetDepthStencilState(r_state->context, r_state->plain_depth_stencil, 1);
   r_state->context->lpVtbl->RSSetState(r_state->context, (ID3D11RasterizerState*)r_state->main_rasterizer);
   
-  r_state->context->lpVtbl->IASetIndexBuffer(r_state->context, r_state->index_buffer, DXGI_FORMAT_R32_UINT, 0);
-  r_state->context->lpVtbl->IASetPrimitiveTopology(r_state->context, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+  //r_state->context->lpVtbl->IASetIndexBuffer(r_state->context, r_state->index_buffer, DXGI_FORMAT_R32_UINT, 0);
+  r_state->context->lpVtbl->IASetPrimitiveTopology(r_state->context, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
   
   //- nb: set buffers
   {
-    UINT strides[2] = { sizeof(Vertex), sizeof(InstanceData) };
+    UINT strides[2] = { sizeof(R_Vertex), sizeof(R_QuadInstance) };
     UINT offsets[2] = { 0, 0 };
     ID3D11Buffer *buffers[2] = { r_state->vertex_buffer, r_state->instance_buffer };
     r_state->context->lpVtbl->IASetVertexBuffers(r_state->context, 0, 2, buffers, strides, offsets);
@@ -581,13 +564,13 @@ r_set_transform(f32 x, f32 y, f32 scale_x, f32 scale_y)
   //- nb: Constant Transform Buffer
   {
     
-    TransformBuffer transform = {r_state->final_transform};
+    R_TransformCB transform = {r_state->final_transform};
     
 #if 1    
     D3D11_MAPPED_SUBRESOURCE mapped;
     {
       r_state->context->lpVtbl->Map(r_state->context, (ID3D11Resource*)r_state->constant_buffers[0], 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
-      CopyMemory(mapped.pData, &transform, sizeof(TransformBuffer));
+      CopyMemory(mapped.pData, &transform, sizeof(R_TransformCB));
       r_state->context->lpVtbl->Unmap(r_state->context, (ID3D11Resource*)r_state->constant_buffers[0], 0);
     }
 #endif
@@ -605,33 +588,32 @@ r_set_transform(f32 x, f32 y, f32 scale_x, f32 scale_y)
 }
 
 internal void
-r_submit_batch(const InstanceData *instance_data, u32 length, R_Handle texture)
+r_submit_batch(const R_QuadInstance *instance_data, u32 length, R_Handle texture)
 {
   
   //- nb: fill instance buffer
   D3D11_MAPPED_SUBRESOURCE mapped;
   {
     r_state->context->lpVtbl->Map(r_state->context, (ID3D11Resource*)r_state->instance_buffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
-    CopyMemory(mapped.pData, instance_data, sizeof(InstanceData) * length);
+    CopyMemory(mapped.pData, instance_data, sizeof(R_QuadInstance) * length);
     r_state->context->lpVtbl->Unmap(r_state->context, (ID3D11Resource*)r_state->instance_buffer, 0);
   }
   
   //-nb: draw texture
   R_Tex2D *tex2d = r_tex2d_from_handle(texture);
   r_state->context->lpVtbl->PSSetShaderResources(r_state->context, 0, 1, &tex2d->view);
-  r_state->context->lpVtbl->DrawIndexedInstanced(r_state->context, 
-                                                 6,             // indices,
-                                                 length,        // num
-                                                 0,             // start index loc
-                                                 0,             // base vertex loc
-                                                 0);            // start instance loc
+  r_state->context->lpVtbl->DrawInstanced(r_state->context, 
+                                          4,             // indices,
+                                          length,        // num
+                                          0,             // start index loc
+                                          0);            // start instance loc
 }
 
 internal void
 r_draw_texture(R_Handle texture, f32 x, f32 y)
 {
   R_Tex2D *tex2d = r_tex2d_from_handle(texture);
-  InstanceData instance_data = 
+  R_QuadInstance instance_data = 
   {
     {x, y}, 
     {(float)tex2d->width, (float)tex2d->height}, 
@@ -784,8 +766,8 @@ r_tex2d_release(R_Handle handle)
     texture->next = r_state->first_free_tex2d;
     r_state->first_free_tex2d = texture;
   }
-  SAFE_RELEASE(texture->texture);
-  SAFE_RELEASE(texture->view);
+  SafeRelease(texture->texture);
+  SafeRelease(texture->view);
 }
 
 internal void 

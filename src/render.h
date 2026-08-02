@@ -9,9 +9,23 @@
 // nb: full range of the UV
 #define R_UV_FULL {0, 0, 65535, 65535}
 
+
+typedef struct R_TransformCB R_TransformCB;
+struct R_TransformCB
+{
+  Mat4 transform;
+};
+
+typedef struct R_Vertex R_Vertex;
+struct R_Vertex
+{
+  Vec3 pos;
+  Vec3 tex;
+};
+
 #pragma pack(push, 1)
-typedef struct InstanceData InstanceData;
-struct InstanceData
+typedef struct R_QuadInstance R_QuadInstance;
+struct R_QuadInstance
 {
   Vec2 ipos;       // instance position in pixels
   Vec2 isize;      // size in pixels, scales the quad
@@ -89,7 +103,7 @@ struct R_State
   ID3D11PixelShader       *pixel_shaders[1];
   ID3D11Buffer            *constant_buffers[1];
   ID3D11Buffer            *vertex_buffer;
-  ID3D11Buffer            *index_buffer;
+  //ID3D11Buffer            *index_buffer;
   ID3D11Buffer            *instance_buffer;
 };
 
@@ -102,7 +116,7 @@ internal void r_window_size_changed(u32 width, u32 height);
 internal void r_handle_device_lost();
 
 internal void r_set_transform(f32 x, f32 y, f32 scale_x, f32 scale_y);
-internal void r_submit_batch(const InstanceData *data, u32 data_len, R_Handle texture);
+internal void r_submit_batch(const R_QuadInstance *data, u32 data_len, R_Handle texture);
 internal void r_draw_texture(R_Handle texture, f32 x, f32 y);
 internal void r_clear(const float *color);
 internal void r_present();
