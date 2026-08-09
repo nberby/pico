@@ -86,7 +86,7 @@ void view_init_threads();
 void view_destroy_threads();
 DWORD WINAPI view_thread_proc(LPVOID *param);
 b32 view_push_work(View_ThreadWorkQueue *queue, u32 idx, String8 filename, b32 should_kill);
-void view_poll_result(Arena *arena, View_ThreadResultQueue *queue);
+void view_poll_result(View_ThreadResultQueue *queue);
 #endif //THREADING_ENABLED
 
 ////////////////////////////////
@@ -103,7 +103,9 @@ struct View_Image
 typedef struct View_State View_State;
 struct View_State
 {
+  Arena              *dir_arena;
   IWICImagingFactory *wic_factory;
+  String8             current_dir;
   
   //- nb: scene context
   //String8List        file_list;
@@ -132,14 +134,19 @@ struct View_State
 internal void view_init(Arena *arena);
 internal void view_destroy();
 internal void view_draw();
-internal void view_animate();
-internal void view_reset();
+internal b32  view_animate();
+internal void view_reset_image();
+internal void view_reset_dir();
 
 internal void *view_load_file(Arena *arena, IWICImagingFactory *factory, String8 filename, u32 *out_width, u32 *out_height);
 
 internal void view_load_image(u32 idx);
 internal void view_unload_image(u32 idx);
-internal void view_get_images_in_directory(Arena *arena);
+internal String8 view_strip_to_directory(String8 str);
+internal void view_parse_argv(Arena *arena, String8 str);
+internal void view_get_images_in_directory(Arena *arena, String8 path);
+internal b32  view_get_idx_from_filename(String8 filename, u32 *idx);
+
 // nb: sets the active image 
 internal void view_set_image(u32 idx);
 internal iVec2 view_get_image_size(View_Image *image);

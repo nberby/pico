@@ -70,7 +70,6 @@ internal UnicodeDecode utf8_decode(u8 *ptr, u64 max_bytes);
 internal String32 str32_from_8(Arena *arena, String8 str8);
 internal String16 str16_from_8(Arena *arena, String8 str8);
 internal String8 str8_from_16(Arena *arena, String16 str16);
-internal String8 str8_from_16_cstr(Arena *arena, u16 *str16, u64 size);
 
 ////////////////////////////////
 //~ nb: String filtering functions
@@ -79,6 +78,10 @@ internal b32 str8_ends_with(String8 str, String8 suffix, b32 ignore_case);
 internal b32 str8_contains(String8 str, String8 substring, b32 ignore_case);
 
 internal b32 str8_match(String8 a, String8 b, b32 ignore_case);
+
+internal String8 str8_cpy(Arena *arena, String8 src);
+internal String8 str8_cat(Arena *arena, String8 a, String8 b);
+internal String8 str8_strip_to_last_slash(String8 str);
 
 ////////////////////////////////
 //~ nb: Character functions

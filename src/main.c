@@ -2,7 +2,6 @@
 
 /* TODO(nb): 
 
-1. F_FontInstance
 2. Fallback font
 3. MsgWaitForMultipleObjects
 
@@ -25,6 +24,8 @@
 
 
 global int test_mode = 0;
+global u64 glyph_counter = 0;
+global u64 draw_call_counter = 0;
 #define CUSTOM_TITLE_BAR 0
 
 
@@ -181,8 +182,22 @@ LRESULT CALLBACK WndProc(HWND hwnd,
       }
       else if(wParam == 'R')
       {
-        view_reset();
+        view_reset_image();
       }
+      
+#if 0    
+      else if(wParam == '1')
+      {
+        view_get_images_in_directory(view_state->dir_arena, String("dir1/"));
+        view_set_image(0);
+      }
+      else if(wParam == '2')
+      {
+        view_get_images_in_directory(view_state->dir_arena, String("dir2/"));
+        view_set_image(0);
+      }
+#endif
+      
       else if(wParam == 'L')
       {
         r_state->context->lpVtbl->PSSetSamplers(r_state->context, 0, 1, &r_state->linear_sampler);
@@ -401,6 +416,7 @@ LRESULT CALLBACK WndProc(HWND hwnd,
     case WM_DESTROY:
     {
       PostQuitMessage(0);
+      return 0;
     }
     break;
     
@@ -423,7 +439,6 @@ int WINAPI wWinMain(HINSTANCE hInstance,
   
   Arena *arena       = arena_alloc();
   Arena *frame_arena = arena_alloc();
-  
   ////////////////////////////////
   {
     
@@ -501,9 +516,23 @@ int WINAPI wWinMain(HINSTANCE hInstance,
   f64 current_fps       = 0.0;
   ////////////////////////////////
   
-  view_get_images_in_directory(arena);
-  // TODO(nb): set to the image opened by the program
-  view_set_image(0);
+  // TODO(nb): make this better
+  String8 directory = String("*");
+  u32 image_idx     = 0;
+  if(__argc > 1)
+  {
+    // TODO(nb): proper argument parsing
+    size_t length = wcslen(__wargv[1]);
+    String16 filename16 = {__wargv[1], length};
+    String8  filename8  = str8_from_16(arena, filename16);
+    directory = filename8;
+    view_parse_argv(view_state->dir_arena, directory);
+  }
+  else
+  {
+    view_get_images_in_directory(view_state->dir_arena, directory);
+    view_set_image(0);
+  }
   
   //- nb: font stuff
   F_FontFace *consolas = f_get_or_load_font_face(arena, String("Consolas"), DWRITE_FONT_WEIGHT_REGULAR, DWRITE_FONT_STYLE_NORMAL);
@@ -513,18 +542,30 @@ int WINAPI wWinMain(HINSTANCE hInstance,
   F_FontInstance *consolas20 = f_get_or_load_font_instance(arena, consolas, 20);
   F_FontInstance *meiryo20 = f_get_or_load_font_instance(arena, meiryo, 20);
   
+  
+  b32 should_quit = 0;
   ////////////////////////////////
   //- nb: message loop
   MSG msg = {0};
-  while(msg.message != WM_QUIT)
+  while(!should_quit)
   {
-    if(PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE))
+    while(PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE))
     {
+      if (msg.message == WM_QUIT)
+      {
+        should_quit = 1;
+        break;
+      }
+      
       TranslateMessage(&msg);
       DispatchMessage(&msg);
     }
-    else
     {
+      
+      if(should_quit)
+      {
+        break;
+      }
       
       QueryPerformanceCounter(&p_frame_start);
       ////////////////////////////////
@@ -551,7 +592,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       }
       
 #if THREADING_ENABLED
-      view_poll_result(arena, view_state->thread_context->result_queue);
+      view_poll_result(view_state->thread_context->result_queue);
 #endif
       if(view_state->image_count == 0)
       {
@@ -612,6 +653,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
           u32 text_color = 0xffffffff;
           debug_draw_arena_stat(arena, consolas12, arena,                "arena",  0, y, text_color); y += line_height;
           debug_draw_arena_stat(arena, consolas12, frame_arena,          "frame_arena",  0, y, text_color); y += line_height;
+          debug_draw_arena_stat(arena, consolas12, view_state->dir_arena,"view_state->dir_arena",  0, y, text_color); y += line_height;
           debug_draw_arena_stat(arena, consolas12, scratch_pool[0],      "scratch_pool[0]",        0, y, text_color); y += line_height;
           debug_draw_arena_stat(arena, consolas12, scratch_pool[1],      "scratch_pool[1]",        0, y, text_color); y += line_height;}
         
@@ -619,10 +661,12 @@ int WINAPI wWinMain(HINSTANCE hInstance,
           char buff[64];
           u32 len = sprintf_s(buff, 64, "glyphs: %llu", glyph_counter);
           f_draw_string_fallback(arena, (String8){buff, len}, 700, 100, 0xffffffff);
-          len = sprintf_s(buff, 64, "draw calls: %d", r_state->batch_count);
+          len = sprintf_s(buff, 64, "instances: %u", r_state->instance_count);
           f_draw_string_fallback(arena, (String8){buff, len}, 700, 120, 0xffffffff);
-          len = sprintf_s(buff, 64, "scratch used: %llu (%.1f MB)",scratch_used, (f32)scratch_used/1024/1024);
+          len = sprintf_s(buff, 64, "draw calls: %llu", draw_call_counter);
           f_draw_string_fallback(arena, (String8){buff, len}, 700, 140, 0xffffffff);
+          len = sprintf_s(buff, 64, "scratch used: %llu (%.1f MB)",scratch_used, (f32)scratch_used/1024/1024);
+          f_draw_string_fallback(arena, (String8){buff, len}, 700, 160, 0xffffffff);
         }
       }
       

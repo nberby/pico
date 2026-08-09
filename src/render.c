@@ -574,6 +574,7 @@ r_end_frame()
   r_state->last_buffer_to_flush  = 0;
   arena_clear(r_d3d11_state->buffer_flush_arena);
 #endif
+  draw_call_counter = 0;
 }
 
 internal void
@@ -609,6 +610,7 @@ r_render_pass(R_Batch *batches, u32 batch_count, R_QuadInstance *cpu_instances, 
                                             batch->instance_count,
                                             0,             
                                             batch->instance_offset);
+    draw_call_counter += 1;
   }
 }
 
@@ -619,7 +621,10 @@ r_push_instance(R_QuadInstance instance, R_BatchState state)
   if(r_state->instance_count >= r_state->instance_capacity)
   {
     // TODO(nb): figure out what to do here. why is there a limit to begin with?
-    __debugbreak();
+    r_render_pass(r_state->batches, r_state->batch_count, r_state->instances, r_state->instance_count);
+    r_state->instance_count = 0;
+    r_state->batch_count = 0;
+    //__debugbreak();
   }
   r_state->instances[r_state->instance_count] = instance;
   b32 flush = 0;
@@ -735,7 +740,7 @@ r_handle_from_tex2d(R_Tex2D *texture)
 }
 
 internal R_Tex2D *
-r_get_first_free_tex2d(Arena *arena)
+r_get_first_free_tex2d()
 {
   //- nb: see if there is a free texture
   R_Tex2D *texture;
@@ -743,7 +748,7 @@ r_get_first_free_tex2d(Arena *arena)
   if(!texture)
   {
     // nb: no free textures, allocate one
-    texture = arena_push(arena, sizeof(R_Tex2D));
+    texture = arena_push(r_state->arena, sizeof(R_Tex2D));
   }
   else
   {

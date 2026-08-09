@@ -172,7 +172,7 @@ view_push_work(View_ThreadWorkQueue *queue, u32 idx, String8 filename, b32 shoul
 }
 
 void
-view_poll_result(Arena *arena, View_ThreadResultQueue *queue)
+view_poll_result(View_ThreadResultQueue *queue)
 {
   EnterCriticalSection(&queue->critical_section);
   while(queue->head != queue->tail) 
@@ -181,7 +181,7 @@ view_poll_result(Arena *arena, View_ThreadResultQueue *queue)
     u32 idx = res.idx;
     
     // nb: get a texture pointer from the pool
-    R_Tex2D *texture = r_get_first_free_tex2d(arena);
+    R_Tex2D *texture = r_get_first_free_tex2d();
     
     texture->width  = res.width;
     texture->height = res.height;
@@ -199,7 +199,7 @@ view_poll_result(Arena *arena, View_ThreadResultQueue *queue)
     // NOTE(nb): We need this to set the canvas on the first load.
     if(view_state->image_idx == idx)
     {
-      view_reset();
+      view_reset_image();
     }
     
     queue->head++;
@@ -214,6 +214,7 @@ internal void
 view_init(Arena *arena)
 {
   view_state = arena_push(arena, sizeof(View_State));
+  view_state->dir_arena = arena_alloc();
   
   HRESULT hr = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
   hr = CoCreateInstance(&CLSID_WICImagingFactory2, 
@@ -245,6 +246,8 @@ view_destroy()
       r_tex2d_release(view_state->images[idx].texture);
     }
   }
+  
+  arena_release(view_state->dir_arena);
 }
 
 internal void
@@ -266,9 +269,11 @@ view_draw()
   }
 }
 
-internal void
+internal b32
 view_animate(double dt)
 {
+  b32 need_redraw = 1;
+  
   f32 decay_rate = 15.0f;
   f32 blend = 1.0f -expf(-decay_rate * (float)dt);
   
@@ -294,13 +299,14 @@ view_animate(double dt)
     view_state->current_offset = view_state->target_offset;
     
     view_state->is_animating = 0; 
+    need_redraw = 0;
   }
   
-  return;
+  return need_redraw;
 }
 
 internal void
-view_reset()
+view_reset_image()
 {
   View_Image *img = view_get_current_image();
   if(!img)
@@ -368,7 +374,7 @@ view_load_image(u32 idx)
                                   &width,
                                   &height);
     // TODO(nb): don't rely on this arena
-    R_Handle texture = r_tex2d_alloc(r_state->arena, width, height, pixels);
+    R_Handle texture = r_tex2d_alloc(width, height, pixels);
     temp_end(temp);
     img->texture = texture;
     img->size = (Vec2){(f32)width, (f32)height};
@@ -392,12 +398,137 @@ view_unload_image(u32 idx)
   }
 }
 
-internal void
-view_get_images_in_directory(Arena *arena)
+internal String8
+view_strip_to_directory(String8 str)
 {
-  String8List list = {0};
+  String8 result = str;
+  
+  if(str.size > 0)
+  {
+    Temp temp = scratch_begin();
+    String16 arg16 = str16_from_8(temp.arena, str);
+    DWORD attribs = GetFileAttributesW((WCHAR *)arg16.str);
+    
+    // Check if the path exists AND is NOT a directory
+    if (attribs != INVALID_FILE_ATTRIBUTES && !(attribs & FILE_ATTRIBUTE_DIRECTORY))
+    {
+      // It's a file: strip the trailing filename to get the directory
+      result = str8_strip_to_last_slash(str);
+      
+      // Clean up any trailing slash left behind (e.g. "C:/dir/" -> "C:/dir")
+      if (result.size > 1 && (result.str[result.size - 1] == '/' || result.str[result.size - 1] == '\\'))
+      {
+        result.size -= 1;
+      }
+    }
+    
+    scratch_end(temp);
+  }
+  
+  return result;
+}
+
+internal void
+view_parse_argv(Arena *arena, String8 str)
+{
+  if(str.size == 0)
+  {
+    view_get_images_in_directory(arena, String("*"));
+    return;
+  }
+  Temp temp = scratch_begin();
+  String16 str16 = str16_from_8(temp.arena, str);
+  DWORD attribs = GetFileAttributesW(str16.str);
+  scratch_end(temp);
+  
+  if(attribs == INVALID_FILE_ATTRIBUTES)
+  {
+    OutputDebugString("[Error] Startup path does not exist\n");
+    view_get_images_in_directory(arena, String("*"));
+    return;
+  }
+  
+  if(attribs & FILE_ATTRIBUTE_DIRECTORY)
+  {
+    // nb: path is a directory
+    view_get_images_in_directory(arena, str);
+    view_set_image(0);
+  }
+  else
+  {
+    // nb: path is a file
+    String8 dir_path = str8_strip_to_last_slash(str);
+    view_get_images_in_directory(arena, dir_path);
+    u32 idx;
+    view_get_idx_from_filename(str, &idx);
+    view_set_image(idx);
+  }
+  
+}
+
+internal void
+view_get_images_in_directory(Arena *arena, String8 path)
+{
+  Temp temp = scratch_begin();
+  
+  // NOTE(nb): string manipulation
+  if(path.size == 0)
+  {
+    path = String("*");
+  }
+  else
+  {
+    u8 last_char = path.str[path.size - 1];
+    if(last_char == '\\' || last_char == '/')
+    {
+      path = str8_cat(temp.arena, path, String("*"));
+    }
+    else if(last_char != '*')
+    {
+      path = str8_cat(temp.arena, path, String("/*"));
+    }
+  }
+  
+  b32 same_directory = str8_match(path, view_state->current_dir, 0);
+  if(same_directory)
+  {
+    OutputDebugString("[Info] view_get_images_in_directory(): Same directory as before\n");
+    scratch_end(temp);
+    return;
+  }
+  
+  String16 path16 = str16_from_8(temp.arena, path);
+  WIN32_FIND_DATAW find_data;
+  HANDLE find_handle = FindFirstFileW(path16.str, &find_data);
+  if(find_handle == INVALID_HANDLE_VALUE)
+  {
+    OutputDebugString("[Error] view_get_images_in_directory(): Invalid path\n");
+    scratch_end(temp);
+    return;
+  }
+  
+  // TODO(nb): We need to properly sync the threads to make sure
+  // directory switching can not take place while threads are busy
+  // loading pictures from the now previous directory.
+  // 1. clear/free old data
+  // 2. wait for threads
+  // 3. load new stuff below
+  
+  //- nb: free old data
+  for(u32 idx = 0; idx < view_state->image_count; idx += 1)
+  {
+    if(view_state->images[idx].is_loaded == 1)
+    {
+      r_tex2d_release(view_state->images[idx].texture);
+    }
+  }
+  arena_clear(arena);
+  view_state->current_dir = str8_cpy(arena, path);
+  view_state->image_count = 0;
+  view_state->image_idx   = 0;
   
   //- nb: accepted files
+  String8List list = {0};
   const String8 extensions[] =
   {
     String(".png"),
@@ -408,34 +539,33 @@ view_get_images_in_directory(Arena *arena)
     String(".ico"),
     String(".gif"),
   };
-  WIN32_FIND_DATAW find_data;
-  HANDLE find_handle = FindFirstFileW(L"*", &find_data);
-  do
+  String8 path_prefix = str8_strip_to_last_slash(path);
+  b32 more_files = 1;
+  while(more_files)
   {
-    
-    // nb: skip directory heading ('.' and '..')
-    if(find_data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) 
+    // nb: if not a directory (e.g. "." and "..")
+    if(!(find_data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) 
     {
-      continue;
-    }
-    u64 len = wcslen(find_data.cFileName);
-    String8 string8 = str8_from_16_cstr(arena, find_data.cFileName, len);
-    
-    //- nb: filter images
-    for(u32 i = 0; i < ArraySize(extensions); i+=1)
-    {
-      if(str8_ends_with(string8, extensions[i], 1))
+      u64 len = wcslen(find_data.cFileName);
+      String8 filename = str8_from_16(temp.arena, (String16){find_data.cFileName, len});
+      
+      //- nb: filter images
+      for(u32 i = 0; i < ArraySize(extensions); i+=1)
       {
-        str8_list_push(arena, &list, string8);
-        break;
+        if(str8_ends_with(filename, extensions[i], 1))
+        {
+          String8 full_path = str8_cat(arena, path_prefix, filename);
+          str8_list_push(arena, &list, full_path);
+          break;
+        }
       }
     }
-    
-  }while (FindNextFileW(find_handle, &find_data) != 0);
-  
+    more_files = FindNextFileW(find_handle, &find_data);
+  }
+  FindClose(find_handle);
+  scratch_end(temp);
   
   //- nb: load images
-  // TODO(nb): dont load every image, load adjacent images only
   view_state->images = arena_push_zero(arena, sizeof(View_Image) * list.count);
   view_state->image_count = (u32)list.count;
   
@@ -449,8 +579,25 @@ view_get_images_in_directory(Arena *arena)
     view_state->images[image_idx] = img;
     node = node->next;
   }
-  
-  FindClose(find_handle);
+}
+
+internal b32
+view_get_idx_from_filename(String8 filename, u32 *idx)
+{
+  b32 found = 0;
+  for(u32 i = 0; i < view_state->image_count; i += 1)
+  {
+    if(str8_match(filename, view_state->images[i].filename, 0))
+    {
+      if(idx)
+      {
+        *idx = i;
+      }
+      found = 1;
+      break;
+    }
+  }
+  return found;
 }
 
 internal void *
@@ -611,7 +758,7 @@ view_set_image(u32 idx)
   // so the program isn't aware of the image dimensions.
   if(view_state->images[idx].is_loaded)
   {
-    view_reset();
+    view_reset_image();
   }
 }
 

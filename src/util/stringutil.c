@@ -129,12 +129,6 @@ str8_from_16(Arena *arena, String16 str16)
   return result;
 }
 
-internal String8
-str8_from_16_cstr(Arena *arena, u16 *str16, u64 size)
-{
-  return str8_from_16(arena, (String16){str16, size});
-}
-
 internal b32
 str8_match(String8 a, String8 b, b32 ignore_case)
 {
@@ -162,6 +156,73 @@ str8_match(String8 a, String8 b, b32 ignore_case)
   }
   return result;
 }
+
+internal String8
+str8_cpy(Arena *arena, String8 src)
+{
+  String8 result = {0};
+  result.str = arena_push(arena,  src.size);
+  result.size = src.size;
+  CopyMemory(result.str, src.str, src.size);
+  return result;
+}
+
+internal String8
+str8_cat(Arena *arena, String8 a, String8 b)
+{
+  String8 result = {0};
+  u64 size = a.size + b.size;
+  result.size = size;
+  result.str = arena_push(arena, size);
+  CopyMemory(result.str, a.str, a.size);
+  CopyMemory(result.str + a.size, b.str, b.size);
+  return result;
+}
+
+internal String8
+str8_strip_to_last_slash(String8 str)
+{
+  String8 result = str;
+  
+  // nb: strip trailing wildcard '*' (e.g. "C:/dir/*" -> "C:/dir/")
+  if(result.size > 0 && result.str[result.size - 1] == '*')
+  {
+    result.size -= 1;
+  }
+  
+  // nb: if it already ends with a slash, return it (e.g. "C:/dir/")
+  if(result.size > 0 && (result.str[result.size - 1] == '/' || result.str[result.size - 1] == '\\'))
+  {
+    return result;
+  }
+  
+  // nb: find the last slash to isolate the directory prefix
+  u64 last_slash_index = result.size;
+  for(u64 i = result.size; i > 0; i -= 1)
+  {
+    u8 c = result.str[i - 1];
+    if(c == '/' || c == '\\')
+    {
+      last_slash_index = i - 1;
+      break;
+    }
+  }
+  
+  if (last_slash_index < result.size)
+  {
+    // nb: slice including the slash (e.g. "C:/dir/file" -> "C:/dir/")
+    result.size = last_slash_index + 1;
+  }
+  else
+  {
+    // nb: no slash found
+    result.size = 0;
+    result.str = 0;
+  }
+  
+  return result;
+}
+
 
 internal b32 
 str8_starts_with(String8 str, String8 prefix, b32 ignore_case)

@@ -5,8 +5,6 @@
 #pragma comment(lib, "gdi32")
 #pragma comment(lib, "dwrite")
 
-local_persist u64 glyph_counter = 0;
-
 internal void 
 f_frame()
 {
