@@ -380,6 +380,8 @@ internal void f_frame();
 
 internal void f_draw_string(Arena *arena, F_FontInstance *instance, String8 string, f32 x, f32 y, u32 color);
 internal void f_draw_string_fallback(Arena *arena, String8 string, f32 x, f32 y, u32 color);
+internal f32  f_measure_string(Arena *arena, F_FontInstance *instance, String8 string);
+internal f32  f_line_height(F_FontInstance *instance);
 
 internal F_Atlas *f_atlas_alloc(Arena *arena);
 internal void f_raster_glyph(Arena *arena, F_FontInstance *instance, F_GlyphNode *node);

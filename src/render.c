@@ -372,6 +372,14 @@ r_create_device_resources()
     }
     */
   
+  // nb: 1x1 white texture for solid rects
+  {
+    u32 white = 0xffffffff;
+    r_create_gpu_texture(r_state->device, 1, 1, (u8 *)&white, &r_tex2d_white.texture, &r_tex2d_white.view);
+    r_tex2d_white.width  = 1;
+    r_tex2d_white.height = 1;
+  }
+
   // nb: build instance buffers
   {
     ID3D11Buffer *buffer;
@@ -506,7 +514,7 @@ r_create_window_size_dependent_resources()
   r_state->context->lpVtbl->IASetInputLayout(r_state->context, r_state->input_layouts[0]);
   r_state->context->lpVtbl->VSSetShader(r_state->context, r_state->vertex_shaders[0], NULL, 0);
   r_state->context->lpVtbl->PSSetShader(r_state->context, r_state->pixel_shaders[0], NULL, 0);
-  r_state->context->lpVtbl->PSSetSamplers(r_state->context, 0, 1, &r_state->mip_sampler);
+  r_set_sampler(r_state->sampler_kind); // nb: keep the user's choice across resizes
   r_state->context->lpVtbl->OMSetBlendState(r_state->context, r_state->main_blend_state, NULL, 0xffffffff);
 } 
 
@@ -719,7 +727,41 @@ r_draw_quad(f32 x, f32 y, f32 w, f32 h, u16 u, u16 v, u16 uw, u16 vh, u32 color,
   r_push_instance(inst, state);
 }
 
-internal void 
+internal void
+r_draw_rect(f32 x, f32 y, f32 w, f32 h, f32 radius, u32 color)
+{
+  R_QuadInstance inst = {0};
+  {
+    inst.ipos.x      = x;
+    inst.ipos.y      = y;
+    inst.isize.x     = w;
+    inst.isize.y     = h;
+    inst.iuv_rect[2] = 65535;
+    inst.iuv_rect[3] = 65535;
+    inst.iuv_col     = color;
+    inst.iradius     = radius;
+  }
+  R_BatchState state = {0};
+  {
+    state.view = r_tex2d_white.view;
+  }
+  r_push_instance(inst, state);
+}
+
+internal void
+r_set_sampler(R_SamplerKind kind)
+{
+  ID3D11SamplerState *samplers[R_SamplerKind_COUNT] =
+  {
+    r_state->mip_sampler,
+    r_state->linear_sampler,
+    r_state->point_sampler,
+  };
+  r_state->sampler_kind = kind;
+  r_state->context->lpVtbl->PSSetSamplers(r_state->context, 0, 1, &samplers[kind]);
+}
+
+internal void
 r_set_transform(f32 x, f32 y, f32 scale_x, f32 scale_y)
 {
   r_state->translation = mat4_translation(x, y, 0.0f);

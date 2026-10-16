@@ -87,6 +87,7 @@ scratch_end(Temp temp)
 #include "render.c"
 #include "font.c"
 #include "view.c"
+#include "ui.c"
 
 // TODO(nb): Get rid of this, or streamline it
 internal void
@@ -211,16 +212,20 @@ LRESULT CALLBACK WndProc(HWND hwnd,
       
       else if(wParam == 'L')
       {
-        r_state->context->lpVtbl->PSSetSamplers(r_state->context, 0, 1, &r_state->linear_sampler);
+        r_set_sampler(R_SamplerKind_Linear);
       }
       else if(wParam == 'P')
       {
-        r_state->context->lpVtbl->PSSetSamplers(r_state->context, 0, 1, &r_state->point_sampler);
+        r_set_sampler(R_SamplerKind_Point);
       }
       else if(wParam == 'M')
       {
         // nb: the default, mipmapped
-        r_state->context->lpVtbl->PSSetSamplers(r_state->context, 0, 1, &r_state->mip_sampler);
+        r_set_sampler(R_SamplerKind_Mip);
+      }
+      else if(wParam == 'I')
+      {
+        ui_state->show_info = !ui_state->show_info;
       }
       else if(wParam == 'W')
       {
@@ -513,6 +518,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
     r_init(arena);
     f_init(arena);
     view_init(arena);
+    ui_init(arena);
     ////////////////////////////////
     r_set_window(hwnd, 976, 680);
     
@@ -607,6 +613,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
 #endif
       view_animate(p_delta);
       view_draw();
+      ui_draw();
 
       if(view_state->image_count == 0)
       {

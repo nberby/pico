@@ -49,6 +49,36 @@ f_draw_string_fallback(Arena *arena, String8 string, f32 x, f32 y, u32 color)
   f_draw_string(arena, f_state->fallback_font_instance, string, x, y, color);
 }
 
+// nb: width in pixels as f_draw_string would advance, rasterizes glyphs it hasn't seen yet
+internal f32
+f_measure_string(Arena *arena, F_FontInstance *instance, String8 string)
+{
+  if(!instance)
+  {
+    instance = f_state->fallback_font_instance;
+  }
+
+  f32 width = 0.0f;
+  Temp temp = scratch_begin();
+  String32 codepoints = str32_from_8(temp.arena, string);
+  for(u64 i = 0; i < codepoints.size; i += 1)
+  {
+    width += (f32)f_get_or_insert_glyph(arena, instance, codepoints.str[i], 0)->glyph_metrics.advance;
+  }
+  scratch_end(temp);
+  return width;
+}
+
+// nb: distance between baselines, in pixels
+internal f32
+f_line_height(F_FontInstance *instance)
+{
+  DWRITE_FONT_METRICS metrics = {0};
+  IDWriteFontFace_GetMetrics(instance->font_face->dwrite_font_face, &metrics);
+  f32 font_size = (f32)instance->size * 96.0f / 72.0f;
+  return ceilf((f32)(metrics.ascent + metrics.descent + metrics.lineGap) * font_size / (f32)metrics.designUnitsPerEm);
+}
+
 // TODO(nb): CJK support
 internal void 
 f_init(Arena *arena)

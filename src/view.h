@@ -143,6 +143,7 @@ struct View_Image
   R_Handle          texture; // nb: first frame for animations
   View_Anim         *anim;   // nb: NULL for still images
   Vec2              size;
+  u64               file_size; // nb: bytes, queried lazily by the info panel, 0 = unknown
   b32               is_loaded;
   b32               is_processing; // so threads dont attempt to load the same image multiple times
 
