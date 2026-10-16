@@ -688,7 +688,16 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       // nb: keep rendering while loads are in flight so results show up without input
       if(!view_state->is_animating && view_state->work_in_flight == 0)
       {
-        WaitMessage();
+        // nb: a playing GIF wakes us for its next frame, otherwise wait for input
+        u32 wait_ms = view_ms_until_redraw();
+        if(wait_ms == INFINITE)
+        {
+          WaitMessage();
+        }
+        else
+        {
+          MsgWaitForMultipleObjects(0, NULL, FALSE, wait_ms, QS_ALLINPUT);
+        }
         QueryPerformanceCounter(&p_frame_start);
         fps_frame_count   = 0;
         fps_counter_timer = 0.0;

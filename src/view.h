@@ -33,10 +33,34 @@
 #define VIEW_STRIP_HEIGHT          (VIEW_THUMB_SIZE + VIEW_THUMB_PAD * 2)
 #define VIEW_MAX_THUMBS_IN_FLIGHT  8   // nb: keeps scrolling past thumbnails from flooding the queue
 
+//- nb: animated GIFs
+#define VIEW_GIF_MAX_BYTES         (256ull * 1024 * 1024) // nb: VRAM budget per GIF, later frames are dropped
+
+// nb: an animated image, every frame is a fully composited canvas
+typedef struct View_Anim View_Anim;
+struct View_Anim
+{
+  R_Handle *frames;
+  u32      *frame_end_ms; // nb: cumulative, frame i is shown until frame_end_ms[i]
+  u32       frame_count;
+  u32       total_ms;
+};
+
 #define THREADING_ENABLED          1
 #if THREADING_ENABLED
 #define VIEW_THREAD_QUEUE_CAPACITY 128
 #define VIEW_NUM_THREADS           4
+
+// nb: decoded GIF frames handed from a worker to the main thread. One heap
+// allocation (the worker can't touch dir_arena), freed by the main thread.
+typedef struct View_AnimFrames View_AnimFrames;
+struct View_AnimFrames
+{
+  ID3D11Texture2D          **textures;
+  ID3D11ShaderResourceView **views;
+  u32                       *delays_ms;
+  u32                        frame_count;
+};
 
 
 ////////////////////////////////
@@ -56,7 +80,8 @@ struct View_ThreadWorkResult
 {
   ID3D11Texture2D          *texture;
   ID3D11ShaderResourceView *view;
-  
+  View_AnimFrames          *anim; // nb: set instead of texture/view for animated GIFs
+
   u32                      idx;
   u32                      generation;
   b32                      is_thumb;
@@ -106,6 +131,8 @@ void view_destroy_threads();
 DWORD WINAPI view_thread_proc(LPVOID *param);
 b32 view_push_work(View_ThreadWorkQueue *queue, u32 idx, String8 filename, b32 is_thumb, b32 should_kill);
 void view_poll_result(View_ThreadResultQueue *queue);
+internal View_AnimFrames *view_load_gif(Arena *arena, IWICImagingFactory *factory, ID3D11Device3 *device, String8 filename, u32 *out_width, u32 *out_height);
+internal void view_anim_frames_free(View_AnimFrames *frames);
 #endif //THREADING_ENABLED
 
 ////////////////////////////////
@@ -113,7 +140,8 @@ typedef struct View_Image View_Image;
 struct View_Image
 {
   String8           filename;
-  R_Handle          texture;
+  R_Handle          texture; // nb: first frame for animations
+  View_Anim         *anim;   // nb: NULL for still images
   Vec2              size;
   b32               is_loaded;
   b32               is_processing; // so threads dont attempt to load the same image multiple times
@@ -154,6 +182,7 @@ struct View_State
   Vec2               target_offset;
   Vec2               target_size;
   b32                is_animating;
+  u64                anim_start_qpc; // nb: when the current image started playing
 
   //- nb: thumbnail strip, horizontal scroll in pixels
   f32                strip_current_scroll;
@@ -175,6 +204,11 @@ internal void *view_load_file(Arena *arena, IWICImagingFactory *factory, String8
 
 internal void view_load_image(u32 idx);
 internal void view_load_thumb(u32 idx);
+internal void view_release_image_textures(View_Image *img);
+
+//- nb: animation playback
+internal u32  view_anim_frame(View_Anim *anim, u32 *out_ms_until_next);
+internal u32  view_ms_until_redraw(); // nb: INFINITE if nothing is playing
 internal void view_unload_image(u32 idx);
 internal String8 view_strip_to_directory(String8 str);
 internal void view_parse_argv(Arena *arena, String8 str);

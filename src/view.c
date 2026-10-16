@@ -2,6 +2,14 @@
 
 #pragma comment(lib, "windowscodecs")
 
+internal u64
+view_now_qpc()
+{
+  LARGE_INTEGER now;
+  QueryPerformanceCounter(&now);
+  return (u64)now.QuadPart;
+}
+
 ////////////////////////////////
 //~ nb:Threading
 
@@ -73,6 +81,10 @@ view_destroy_threads()
     }
     SafeRelease(res.texture);
     SafeRelease(res.view);
+    if(res.anim)
+    {
+      view_anim_frames_free(res.anim);
+    }
     queue->head++;
   }
 }
@@ -154,9 +166,17 @@ view_thread_proc(LPVOID *param)
     //- nb: load image and set data
     u32 width = 0;
     u32 height = 0;
-    u32 max_dim = item.is_thumb ? VIEW_THUMB_SIZE : 0;
-    u8 *pixels = view_load_file(local_arena, local_wic_factory, filename, max_dim, &width, &height);
-    if(pixels) r_create_gpu_texture(ctx->device, width, height, pixels, &result.texture, &result.view);
+    // nb: animated GIFs get all their frames, thumbnails and single-frame GIFs fall through
+    if(!item.is_thumb && str8_ends_with(filename, String(".gif"), 1))
+    {
+      result.anim = view_load_gif(local_arena, local_wic_factory, ctx->device, filename, &width, &height);
+    }
+    if(!result.anim)
+    {
+      u32 max_dim = item.is_thumb ? VIEW_THUMB_SIZE : 0;
+      u8 *pixels = view_load_file(local_arena, local_wic_factory, filename, max_dim, &width, &height);
+      if(pixels) r_create_gpu_texture(ctx->device, width, height, pixels, &result.texture, &result.view);
+    }
     result.width = width;
     result.height = height;
     ////////////////////////////////
@@ -220,20 +240,56 @@ view_poll_result(View_ThreadResultQueue *queue)
     {
       SafeRelease(res.view);
       SafeRelease(res.texture);
+      if(res.anim)
+      {
+        view_anim_frames_free(res.anim);
+      }
       continue;
     }
 
-    // nb: get a texture pointer from the pool
-    R_Tex2D *texture = r_get_first_free_tex2d();
-
-    texture->width  = res.width;
-    texture->height = res.height;
-    texture->texture = res.texture;
-    texture->view = res.view;
-
-    R_Handle handle = r_handle_from_tex2d(texture);
     View_Image *img = &view_state->images[idx];
     view_state->work_in_flight -= 1;
+
+    //- nb: animated GIF, wrap every frame in a Tex2D
+    if(res.anim)
+    {
+      View_AnimFrames *src = res.anim;
+      View_Anim *anim = arena_push_zero(view_state->dir_arena, sizeof(View_Anim));
+      anim->frame_count  = src->frame_count;
+      anim->frames       = arena_push(view_state->dir_arena, sizeof(R_Handle) * src->frame_count);
+      anim->frame_end_ms = arena_push(view_state->dir_arena, sizeof(u32) * src->frame_count);
+      for(u32 i = 0; i < src->frame_count; i += 1)
+      {
+        R_Tex2D *frame_tex = r_get_first_free_tex2d();
+        frame_tex->width   = res.width;
+        frame_tex->height  = res.height;
+        frame_tex->texture = src->textures[i];
+        frame_tex->view    = src->views[i];
+        anim->frames[i]    = r_handle_from_tex2d(frame_tex);
+        anim->total_ms    += src->delays_ms[i];
+        anim->frame_end_ms[i] = anim->total_ms;
+      }
+      // nb: ownership of the D3D objects moved to the Tex2Ds, only free the allocation
+      HeapFree(GetProcessHeap(), 0, src);
+
+      img->anim = anim;
+    }
+
+    // nb: get a texture pointer from the pool
+    R_Handle handle = {0};
+    if(res.anim)
+    {
+      handle = img->anim->frames[0];
+    }
+    else
+    {
+      R_Tex2D *texture = r_get_first_free_tex2d();
+      texture->width   = res.width;
+      texture->height  = res.height;
+      texture->texture = res.texture;
+      texture->view    = res.view;
+      handle = r_handle_from_tex2d(texture);
+    }
 
     if(res.is_thumb)
     {
@@ -255,9 +311,182 @@ view_poll_result(View_ThreadResultQueue *queue)
     if(view_state->image_idx == idx)
     {
       view_reset_image();
+      view_state->anim_start_qpc = view_now_qpc(); // nb: play from the first frame once it shows up
     }
   }
   LeaveCriticalSection(&queue->critical_section);
+}
+
+////////////////////////////////
+//~ nb: GIF decoding (worker threads)
+
+// nb: reads an integer metadata field, e.g. L"/imgdesc/Left"
+internal u32
+view_wic_meta_u32(IWICMetadataQueryReader *reader, WCHAR *name, u32 fallback)
+{
+  u32 result = fallback;
+  PROPVARIANT var;
+  PropVariantInit(&var);
+  if(reader && SUCCEEDED(reader->lpVtbl->GetMetadataByName(reader, name, &var)))
+  {
+    if(var.vt == VT_UI1)      result = var.bVal;
+    else if(var.vt == VT_UI2) result = var.uiVal;
+    else if(var.vt == VT_UI4) result = var.ulVal;
+  }
+  PropVariantClear(&var);
+  return result;
+}
+
+internal void
+view_anim_frames_free(View_AnimFrames *frames)
+{
+  for(u32 i = 0; i < frames->frame_count; i += 1)
+  {
+    SafeRelease(frames->views[i]);
+    SafeRelease(frames->textures[i]);
+  }
+  HeapFree(GetProcessHeap(), 0, frames);
+}
+
+// nb: Decodes every frame of an animated GIF and composites it onto the logical screen,
+// since GIF frames are often just the sub-rectangle that changed. Creates one GPU texture
+// per composited frame. Returns NULL for single-frame or broken GIFs, so the caller can
+// fall back to loading it as a still image.
+internal View_AnimFrames *
+view_load_gif(Arena *arena, IWICImagingFactory *factory, ID3D11Device3 *device, String8 filename, u32 *out_width, u32 *out_height)
+{
+  String16 str16 = str16_from_8(arena, filename);
+  IWICBitmapDecoder *decoder = NULL;
+  if(FAILED(factory->lpVtbl->CreateDecoderFromFilename(factory, str16.str, NULL, GENERIC_READ,
+                                                       WICDecodeMetadataCacheOnDemand, &decoder)))
+  {
+    return NULL;
+  }
+
+  u32 frame_count = 0;
+  decoder->lpVtbl->GetFrameCount(decoder, &frame_count);
+
+  //- nb: logical screen size, every frame is drawn into this
+  IWICMetadataQueryReader *global_meta = NULL;
+  decoder->lpVtbl->GetMetadataQueryReader(decoder, &global_meta);
+  u32 canvas_w = view_wic_meta_u32(global_meta, L"/logscrdesc/Width",  0);
+  u32 canvas_h = view_wic_meta_u32(global_meta, L"/logscrdesc/Height", 0);
+  SafeRelease(global_meta);
+
+  u64 canvas_bytes = (u64)canvas_w * canvas_h * 4;
+  u32 max_frames   = canvas_bytes ? (u32)Min(frame_count, VIEW_GIF_MAX_BYTES / canvas_bytes) : 0;
+  if(max_frames < 2)
+  {
+    decoder->lpVtbl->Release(decoder);
+    return NULL;
+  }
+
+  //- nb: one allocation for the struct and its three arrays
+  u64 alloc_size = sizeof(View_AnimFrames) + max_frames * (sizeof(ID3D11Texture2D *) +
+                                                           sizeof(ID3D11ShaderResourceView *) +
+                                                           sizeof(u32));
+  View_AnimFrames *result = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, alloc_size);
+  result->textures  = (ID3D11Texture2D **)(result + 1);
+  result->views     = (ID3D11ShaderResourceView **)(result->textures + max_frames);
+  result->delays_ms = (u32 *)(result->views + max_frames);
+
+  // nb: transparent background, like browsers do
+  u8 *canvas = arena_push_zero(arena, canvas_bytes);
+  u8 *saved  = arena_push(arena, canvas_bytes); // nb: for disposal 3 (restore previous)
+
+  for(u32 i = 0; i < max_frames; i += 1)
+  {
+    IWICBitmapFrameDecode *frame = NULL;
+    if(FAILED(decoder->lpVtbl->GetFrame(decoder, i, &frame)))
+    {
+      break;
+    }
+
+    //- nb: frame placement, timing and disposal
+    IWICMetadataQueryReader *meta = NULL;
+    frame->lpVtbl->GetMetadataQueryReader(frame, &meta);
+    u32 left     = view_wic_meta_u32(meta, L"/imgdesc/Left",       0);
+    u32 top      = view_wic_meta_u32(meta, L"/imgdesc/Top",        0);
+    u32 delay_cs = view_wic_meta_u32(meta, L"/grctlext/Delay",     0);
+    u32 disposal = view_wic_meta_u32(meta, L"/grctlext/Disposal",  0);
+    SafeRelease(meta);
+
+    u32 frame_w = 0;
+    u32 frame_h = 0;
+    frame->lpVtbl->GetSize(frame, &frame_w, &frame_h);
+
+    if(disposal == 3)
+    {
+      CopyMemory(saved, canvas, canvas_bytes);
+    }
+
+    //- nb: decode the frame to RGBA and draw it onto the canvas
+    Temp temp = temp_begin(arena);
+    {
+      u32 frame_bytes = frame_w * frame_h * 4;
+      u8 *pixels = arena_push(temp.arena, frame_bytes);
+      IWICFormatConverter *converter = NULL;
+      b32 decoded = SUCCEEDED(factory->lpVtbl->CreateFormatConverter(factory, &converter)) &&
+        SUCCEEDED(converter->lpVtbl->Initialize(converter, (IWICBitmapSource *)frame,
+                                                &GUID_WICPixelFormat32bppRGBA,
+                                                WICBitmapDitherTypeNone, NULL, 0.0f,
+                                                WICBitmapPaletteTypeCustom)) &&
+        SUCCEEDED(converter->lpVtbl->CopyPixels(converter, NULL, frame_w * 4, frame_bytes, pixels));
+      SafeRelease(converter);
+
+      // nb: GIF transparency is 1-bit, a pixel either replaces the canvas or leaves it alone
+      for(u32 y = 0; decoded && y < frame_h && top + y < canvas_h; y += 1)
+      {
+        u32 *src = (u32 *)pixels + y * frame_w;
+        u32 *dst = (u32 *)canvas + (top + y) * canvas_w + left;
+        for(u32 x = 0; x < frame_w && left + x < canvas_w; x += 1)
+        {
+          if(src[x] >> 24)
+          {
+            dst[x] = src[x];
+          }
+        }
+      }
+    }
+    temp_end(temp);
+    frame->lpVtbl->Release(frame);
+
+    //- nb: snapshot the canvas as this frame
+    u32 n = result->frame_count;
+    r_create_gpu_texture(device, canvas_w, canvas_h, canvas, &result->textures[n], &result->views[n]);
+    // nb: browsers bump near-zero delays (common in GIFs) to 100ms
+    result->delays_ms[n] = (delay_cs < 2) ? 100 : delay_cs * 10;
+    result->frame_count += 1;
+
+    //- nb: dispose before the next frame
+    if(disposal == 2)
+    {
+      // nb: restore to background, i.e. clear the frame's rect
+      for(u32 y = top; y < top + frame_h && y < canvas_h; y += 1)
+      {
+        u32 *row = (u32 *)canvas + y * canvas_w;
+        for(u32 x = left; x < left + frame_w && x < canvas_w; x += 1)
+        {
+          row[x] = 0;
+        }
+      }
+    }
+    else if(disposal == 3)
+    {
+      CopyMemory(canvas, saved, canvas_bytes);
+    }
+  }
+  decoder->lpVtbl->Release(decoder);
+
+  if(result->frame_count < 2)
+  {
+    view_anim_frames_free(result);
+    return NULL;
+  }
+
+  *out_width  = canvas_w;
+  *out_height = canvas_h;
+  return result;
 }
 #endif
 
@@ -296,7 +525,7 @@ view_destroy()
   {
     if(view_state->images[idx].is_loaded == 1)
     {
-      r_tex2d_release(view_state->images[idx].texture);
+      view_release_image_textures(&view_state->images[idx]);
     }
     if(view_state->images[idx].thumb_loaded == 1)
     {
@@ -313,10 +542,16 @@ view_draw()
   View_Image *img = view_get_current_image();
   if(img)
   {
+    R_Handle texture = img->texture;
+    if(img->anim)
+    {
+      texture = img->anim->frames[view_anim_frame(img->anim, NULL)];
+    }
+
     //- nb: draw the image centered
     r_draw_quad(view_state->current_offset.x, view_state->current_offset.y,
                 view_state->current_size.x, view_state->current_size.y,
-                0, 0, 65535, 65535, 0xffffffff, img->texture);
+                0, 0, 65535, 65535, 0xffffffff, texture);
 #if 0    
     // constant buffer approach, probably way less efficient
     r_set_transform(view_state->offset.x, view_state->offset.y, view_state->scale, view_state->scale);
@@ -325,6 +560,41 @@ view_draw()
 #endif
   }
   view_strip_draw();
+}
+
+// nb: which frame to show now, based on wall-clock time since the image started playing.
+// Not driven by the frame dt, since that is reset after the main loop idles.
+internal u32
+view_anim_frame(View_Anim *anim, u32 *out_ms_until_next)
+{
+  LARGE_INTEGER freq;
+  QueryPerformanceFrequency(&freq);
+  f64 elapsed_ms = (f64)(view_now_qpc() - view_state->anim_start_qpc) * 1000.0 / (f64)freq.QuadPart;
+  u32 t = (u32)fmod(elapsed_ms, (f64)anim->total_ms);
+
+  u32 idx = 0;
+  while(idx + 1 < anim->frame_count && t >= anim->frame_end_ms[idx])
+  {
+    idx += 1;
+  }
+  if(out_ms_until_next)
+  {
+    *out_ms_until_next = anim->frame_end_ms[idx] - t;
+  }
+  return idx;
+}
+
+internal u32
+view_ms_until_redraw()
+{
+  u32 result = INFINITE;
+  View_Image *img = view_get_current_image();
+  if(img && img->anim)
+  {
+    view_anim_frame(img->anim, &result);
+    result = Max(result, 1);
+  }
+  return result;
 }
 
 internal b32
@@ -478,10 +748,28 @@ view_unload_image(u32 idx)
   View_Image *img = &view_state->images[idx];
   if(img->is_loaded == 1)
   {
-    r_tex2d_release(img->texture);
+    view_release_image_textures(img);
     img->texture = (R_Handle){0};
+    img->anim = NULL; // NOTE(nb): the View_Anim arrays stay in dir_arena until the folder changes
     img->is_loaded = 0;
     img->is_processing = 0;
+  }
+}
+
+// nb: releases the full image (every frame for animations), not the thumbnail
+internal void
+view_release_image_textures(View_Image *img)
+{
+  if(img->anim)
+  {
+    for(u32 i = 0; i < img->anim->frame_count; i += 1)
+    {
+      r_tex2d_release(img->anim->frames[i]);
+    }
+  }
+  else
+  {
+    r_tex2d_release(img->texture);
   }
 }
 
@@ -610,7 +898,7 @@ view_get_images_in_directory(Arena *arena, String8 path)
   {
     if(view_state->images[idx].is_loaded == 1)
     {
-      r_tex2d_release(view_state->images[idx].texture);
+      view_release_image_textures(&view_state->images[idx]);
     }
     if(view_state->images[idx].thumb_loaded == 1)
     {
@@ -807,8 +1095,9 @@ view_set_image(u32 idx)
   }
   
   u32 prev_idx = view_state->image_idx;
-  
+
   view_state->image_idx = idx;
+  view_state->anim_start_qpc = view_now_qpc();
   view_load_image(idx);
   
   ////////////////////////////////
