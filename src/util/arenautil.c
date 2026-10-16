@@ -161,7 +161,7 @@ temp_begin(Arena *arena)
 {
   Temp temp = {0};
   temp.arena = arena;
-  temp.pos = arena->pos;
+  temp.pos = arena->current->base_pos + arena->current->pos;
   return temp;
 }
 

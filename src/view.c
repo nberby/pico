@@ -123,10 +123,10 @@ view_thread_proc(LPVOID *param)
     ////////////////////////////////
     //- nb: load image and set data
     String16 str16 = str16_from_8(local_arena, item.filename);
-    u32 width;
-    u32 height;
+    u32 width = 0;
+    u32 height = 0;
     u8 *pixels = view_load_file(local_arena, local_wic_factory, item.filename, &width, &height);
-    r_create_gpu_texture(ctx->device, width, height, pixels, &result.texture, &result.view);
+    if(pixels) r_create_gpu_texture(ctx->device, width, height, pixels, &result.texture, &result.view);
     result.width = width;
     result.height = height;
     ////////////////////////////////
@@ -459,7 +459,7 @@ view_parse_argv(Arena *arena, String8 str)
     // nb: path is a file
     String8 dir_path = str8_strip_to_last_slash(str);
     view_get_images_in_directory(arena, dir_path);
-    u32 idx;
+    u32 idx = 0;
     view_get_idx_from_filename(str, &idx);
     view_set_image(idx);
   }
@@ -696,7 +696,7 @@ view_set_image(u32 idx)
     }
     else
     {
-      if(evict_end > VIEW_NEIGHBOR_COUNT)
+      if(evict_end > VIEW_KEEP_COUNT)
       {
         evict_start = evict_end - VIEW_KEEP_COUNT;
       }
@@ -772,7 +772,7 @@ view_get_image_size(View_Image *img)
 internal View_Image *
 view_get_current_image()
 {
-  if(view_state->images)
+  if(view_state->image_idx < view_state->image_count)
   {
     return &view_state->images[view_state->image_idx];
   }
