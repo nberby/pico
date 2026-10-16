@@ -348,7 +348,12 @@ view_reset_image()
   //- nb: center the image in the window (floored to avoid sub-pixel blurring)
   view_state->target_offset.y = floorf((win_size.y  - view_state->target_size.y) * 0.5f);
   view_state->target_offset.x = floorf((win_size.x  - view_state->target_size.x) * 0.5f);
-  //view_state->current_size = view_state->target_size;
+
+  //- nb: nothing displayed yet (first load), grow out of the window center instead of (0,0)
+  if(view_state->current_size.x == 0.0f || view_state->current_size.y == 0.0f)
+  {
+    view_state->current_offset = vec2_add(view_state->target_offset, vec2_scale(view_state->target_size, 0.5f));
+  }
   view_state->is_animating = 1;
 }
 

@@ -68,6 +68,7 @@ struct View_ThreadResultQueue
 {
   View_ThreadWorkResult items[VIEW_THREAD_QUEUE_CAPACITY];
   CRITICAL_SECTION critical_section;
+  HANDLE event; // nb: signaled when a result is pushed, wakes the main thread
   //__declspec(align(64)) 
   u32 head;
   //__declspec(align(64)) 
