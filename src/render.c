@@ -488,17 +488,19 @@ r_set_window(void *window_handle, u32 width, u32 height)
   r_state->height = height;
 }
 
-internal void
+internal b32
 r_window_size_changed(u32 width, u32 height)
 {
   // only resize if the size differs
-  
+
   if(r_state->width != width || r_state->height != height)
   {
     r_state->width = width;
     r_state->height = height;
     r_create_window_size_dependent_resources();
+    return 1;
   }
+  return 0;
   
   /*
 // update color space?

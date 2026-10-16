@@ -141,7 +141,7 @@ internal void r_destroy();
 internal void r_create_device_resources();
 internal void r_create_size_dependent_resources();
 internal void r_set_window(void *handle, u32 width, u32 height);
-internal void r_window_size_changed(u32 width, u32 height);
+internal b32  r_window_size_changed(u32 width, u32 height); // nb: returns 1 if the size actually changed
 internal void r_handle_device_lost();
 
 internal void r_set_transform(f32 x, f32 y, f32 scale_x, f32 scale_y);

@@ -22,6 +22,10 @@
 #define VIEW_NEIGHBOR_COUNT  5
 #define VIEW_KEEP_COUNT      VIEW_NEIGHBOR_COUNT * 3
 
+//- nb: zoom limits
+#define VIEW_MAX_ZOOM              64.0f  // nb: one image pixel at most 64 screen pixels
+#define VIEW_MIN_ZOOM_PX           32.0f  // nb: longest side never smaller than this, unless the image already is
+
 //- nb: thumbnail strip
 #define VIEW_THUMB_SIZE            72  // nb: thumbnails are decoded to fit this, drawn 1:1
 #define VIEW_THUMB_PAD             8

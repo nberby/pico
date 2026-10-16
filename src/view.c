@@ -340,9 +340,6 @@ view_animate(double dt)
   Vec2 size_err   = vec2_sub(view_state->target_size,   view_state->current_size);
   Vec2 offset_err = vec2_sub(view_state->target_offset, view_state->current_offset);
   
-  // TODO(nb): these get stuck on high zoom levels due to some float math issues,
-  // resulting in is_animating not getting toggled off
-  
   // nb: step vectors forward
   view_state->current_size   = vec2_add(view_state->current_size,   vec2_scale(size_err, blend));
   view_state->current_offset = vec2_add(view_state->current_offset, vec2_scale(offset_err, blend));
@@ -354,7 +351,8 @@ view_animate(double dt)
   f32 size_dist_sq   = vec2_dot(size_err, size_err);
   f32 offset_dist_sq = vec2_dot(offset_err, offset_err);
 
-  if(size_dist_sq < 0.01f && offset_dist_sq < 0.01f && fabsf(scroll_err) < 0.1f)
+  // nb: settle within half a pixel, anything smaller isn't visible
+  if(size_dist_sq < 0.25f && offset_dist_sq < 0.25f && fabsf(scroll_err) < 0.5f)
   {
     view_state->current_size   = view_state->target_size;
     view_state->current_offset = view_state->target_offset;
@@ -375,8 +373,6 @@ view_reset_image()
   {
     return;
   }
-  // TODO(nb): re-center on window size change
-  
   // nb: fit into the area above the thumbnail strip
   const iVec2 win_size = (iVec2){r_state->width, Max((i32)r_state->height - VIEW_STRIP_HEIGHT, 1)};
   const iVec2 img_size = (iVec2){(u32)img->size.x, (u32)img->size.y};
@@ -967,7 +963,22 @@ view_zoom(i16 delta, iVec2 mouse_pos)
   // nb: get zoom factor
   const f32 zoom_step = 1.30f;
   f32 zoom_factor = (delta > 0) ? zoom_step : (1.0f / zoom_step);
-  
+
+  // nb: clamp zoom. Unbounded, the size grows exponentially until floats can't
+  // represent sub-pixel steps and the animation never settles.
+  View_Image *img = view_get_current_image();
+  if(img->size.x > 0.0f)
+  {
+    f32 scale     = view_state->target_size.x / img->size.x;
+    f32 min_scale = Min(VIEW_MIN_ZOOM_PX / Max(img->size.x, img->size.y), 1.0f);
+    f32 new_scale = Clamp(min_scale, scale * zoom_factor, VIEW_MAX_ZOOM);
+    zoom_factor   = new_scale / scale;
+  }
+  if(zoom_factor == 1.0f)
+  {
+    return;
+  }
+
   Vec2 new_target_size;
   new_target_size.x = view_state->target_size.x * zoom_factor;
   new_target_size.y = view_state->target_size.y * zoom_factor;

@@ -113,6 +113,17 @@ debug_draw_arena_stat(Arena *arena, F_FontInstance *instance, Arena *arena_to_se
   }
 }
 
+// nb: resize the swapchain, and re-fit the image and strip to the new window size
+internal void
+window_size_changed(u32 width, u32 height)
+{
+  if(r_window_size_changed(width, height))
+  {
+    view_reset_image();
+    view_strip_center_on_current();
+  }
+}
+
 ////////////////////////////////
 //~ nb: Message callback
 LRESULT CALLBACK WndProc(HWND hwnd,
@@ -323,7 +334,7 @@ LRESULT CALLBACK WndProc(HWND hwnd,
       }
       else if(!in_sizemove)
       {
-        r_window_size_changed(LOWORD(lParam), HIWORD(lParam));
+        window_size_changed(LOWORD(lParam), HIWORD(lParam));
       }
     }
     break;
@@ -341,7 +352,7 @@ LRESULT CALLBACK WndProc(HWND hwnd,
       in_sizemove = 0;
       RECT rc;
       GetClientRect(hwnd, &rc);
-      r_window_size_changed(rc.right - rc.left, rc.bottom - rc.top);
+      window_size_changed(rc.right - rc.left, rc.bottom - rc.top);
     }
     break;
     
