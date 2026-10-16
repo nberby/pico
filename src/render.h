@@ -107,6 +107,7 @@ struct R_State
   ID3D11BlendState        *no_blend_state;
   ID3D11SamplerState      *point_sampler;
   ID3D11SamplerState      *linear_sampler;
+  ID3D11SamplerState      *mip_sampler;    // nb: trilinear when shrinking, point when enlarging (default)
   ID3D11DepthStencilState *noop_depth_stencil;
   ID3D11DepthStencilState *plain_depth_stencil;
   ////////////////////////////////
@@ -155,6 +156,11 @@ internal void r_draw_quad(f32 x, f32 y, f32 w, f32 h, u16 u, u16 v, u16 uw, u16 
 
 internal R_Tex2D *r_get_first_free_tex2d();
 //internal ID3D11Buffer *r_get_instance_scratch_buffer(u64 size);
+// nb: builds the full mip chain on the CPU, so it's safe to call from worker threads
+// (no immediate context needed). arena is used for the chain and reset afterwards.
+internal void r_create_gpu_texture_mipped(ID3D11Device3 *device, Arena *arena, u32 width, u32 height, u8 *data,
+                                          ID3D11Texture2D **texture, ID3D11ShaderResourceView **view);
+internal void r_downsample_rgba(u8 *src, u32 src_w, u32 src_h, u8 *dst, u32 dst_w, u32 dst_h);
 internal void r_create_gpu_texture(ID3D11Device3 *device, u32 width, u32 height, u8 *data,
                                    ID3D11Texture2D **texture, ID3D11ShaderResourceView **view);
 internal R_Handle r_tex2d_alloc(Arena *arena, u32 w, u32 h, u8 *data);
@@ -170,6 +176,11 @@ internal R_Tex2D *r_tex2d_from_handle(R_Handle handle);
 internal R_Handle r_handle_from_tex2d(R_Tex2D *texture);
 
 global R_State *r_state = 0;
+
+// nb: sRGB <-> linear tables for gamma-correct mip generation, filled in r_init()
+// before any worker thread exists, read-only afterwards
+global f32 r_srgb_to_linear[256];
+global u8  r_linear_to_srgb[4096];
 global R_Tex2D r_tex2d_nil = {&r_tex2d_nil};
 global R_Tex2D r_tex2d_white = {&r_tex2d_nil};
 global R_Tex2D r_tex2d_error = {&r_tex2d_nil};

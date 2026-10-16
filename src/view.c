@@ -175,7 +175,15 @@ view_thread_proc(LPVOID *param)
     {
       u32 max_dim = item.is_thumb ? VIEW_THUMB_SIZE : 0;
       u8 *pixels = view_load_file(local_arena, local_wic_factory, filename, max_dim, &width, &height);
-      if(pixels) r_create_gpu_texture(ctx->device, width, height, pixels, &result.texture, &result.view);
+      if(pixels && item.is_thumb)
+      {
+        // nb: thumbnails are always drawn 1:1, no mips needed
+        r_create_gpu_texture(ctx->device, width, height, pixels, &result.texture, &result.view);
+      }
+      else if(pixels)
+      {
+        r_create_gpu_texture_mipped(ctx->device, local_arena, width, height, pixels, &result.texture, &result.view);
+      }
     }
     result.width = width;
     result.height = height;
@@ -374,7 +382,8 @@ view_load_gif(Arena *arena, IWICImagingFactory *factory, ID3D11Device3 *device, 
   SafeRelease(global_meta);
 
   u64 canvas_bytes = (u64)canvas_w * canvas_h * 4;
-  u32 max_frames   = canvas_bytes ? (u32)Min(frame_count, VIEW_GIF_MAX_BYTES / canvas_bytes) : 0;
+  u64 frame_vram   = canvas_bytes * 4 / 3; // nb: + mip chain
+  u32 max_frames   = canvas_bytes ? (u32)Min(frame_count, VIEW_GIF_MAX_BYTES / frame_vram) : 0;
   if(max_frames < 2)
   {
     decoder->lpVtbl->Release(decoder);
@@ -453,7 +462,7 @@ view_load_gif(Arena *arena, IWICImagingFactory *factory, ID3D11Device3 *device, 
 
     //- nb: snapshot the canvas as this frame
     u32 n = result->frame_count;
-    r_create_gpu_texture(device, canvas_w, canvas_h, canvas, &result->textures[n], &result->views[n]);
+    r_create_gpu_texture_mipped(device, arena, canvas_w, canvas_h, canvas, &result->textures[n], &result->views[n]);
     // nb: browsers bump near-zero delays (common in GIFs) to 100ms
     result->delays_ms[n] = (delay_cs < 2) ? 100 : delay_cs * 10;
     result->frame_count += 1;

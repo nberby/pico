@@ -217,6 +217,11 @@ LRESULT CALLBACK WndProc(HWND hwnd,
       {
         r_state->context->lpVtbl->PSSetSamplers(r_state->context, 0, 1, &r_state->point_sampler);
       }
+      else if(wParam == 'M')
+      {
+        // nb: the default, mipmapped
+        r_state->context->lpVtbl->PSSetSamplers(r_state->context, 0, 1, &r_state->mip_sampler);
+      }
       else if(wParam == 'W')
       {
         view_pan((Vec2){0, 100.0});

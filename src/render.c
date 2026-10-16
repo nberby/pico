@@ -40,6 +40,20 @@ r_init(Arena *arena)
 {
   r_state = arena_push(arena, sizeof(R_State));
   r_state->arena = arena;
+
+  //- nb: sRGB transfer tables
+  for(u32 i = 0; i < 256; i += 1)
+  {
+    f32 c = (f32)i / 255.0f;
+    r_srgb_to_linear[i] = (c <= 0.04045f) ? c / 12.92f : powf((c + 0.055f) / 1.055f, 2.4f);
+  }
+  for(u32 i = 0; i < 4096; i += 1)
+  {
+    f32 l = (f32)i / 4095.0f;
+    f32 c = (l <= 0.0031308f) ? l * 12.92f : 1.055f * powf(l, 1.0f / 2.4f) - 0.055f;
+    r_linear_to_srgb[i] = (u8)(c * 255.0f + 0.5f);
+  }
+
   r_create_device_resources();
 }
 
@@ -77,6 +91,7 @@ r_destroy()
   SafeRelease(r_state->noop_depth_stencil);
   
   //- nb: samplers
+  SafeRelease(r_state->mip_sampler);
   SafeRelease(r_state->linear_sampler);
   SafeRelease(r_state->point_sampler);
   
@@ -219,6 +234,21 @@ r_create_device_resources()
       desc.ComparisonFunc = D3D11_COMPARISON_NEVER;
     }
     r_state->device->lpVtbl->CreateSamplerState(r_state->device, &desc, &r_state->linear_sampler);
+  }
+
+  // nb: create mip sampler. Trilinear when an image is shrunk, so it stays smooth without
+  // aliasing, nearest when enlarged, so pixels stay sharp. Clamped, so edges don't wrap.
+  {
+    D3D11_SAMPLER_DESC desc = {0};
+    {
+      desc.Filter         = D3D11_FILTER_MIN_LINEAR_MAG_POINT_MIP_LINEAR;
+      desc.AddressU       = D3D11_TEXTURE_ADDRESS_CLAMP;
+      desc.AddressV       = D3D11_TEXTURE_ADDRESS_CLAMP;
+      desc.AddressW       = D3D11_TEXTURE_ADDRESS_CLAMP;
+      desc.ComparisonFunc = D3D11_COMPARISON_NEVER;
+      desc.MaxLOD         = D3D11_FLOAT32_MAX;
+    }
+    r_state->device->lpVtbl->CreateSamplerState(r_state->device, &desc, &r_state->mip_sampler);
   }
   
   // nb: create noop depth/stencil state
@@ -476,7 +506,7 @@ r_create_window_size_dependent_resources()
   r_state->context->lpVtbl->IASetInputLayout(r_state->context, r_state->input_layouts[0]);
   r_state->context->lpVtbl->VSSetShader(r_state->context, r_state->vertex_shaders[0], NULL, 0);
   r_state->context->lpVtbl->PSSetShader(r_state->context, r_state->pixel_shaders[0], NULL, 0);
-  r_state->context->lpVtbl->PSSetSamplers(r_state->context, 0, 1, &r_state->point_sampler);
+  r_state->context->lpVtbl->PSSetSamplers(r_state->context, 0, 1, &r_state->mip_sampler);
   r_state->context->lpVtbl->OMSetBlendState(r_state->context, r_state->main_blend_state, NULL, 0xffffffff);
 } 
 
@@ -824,10 +854,106 @@ r_create_gpu_texture(ID3D11Device3 *device,
   }
   
   device->lpVtbl->CreateTexture2D(device, &texture_desc, initial_data, texture);
-  device->lpVtbl->CreateShaderResourceView(device, 
-                                           (ID3D11Resource *)*texture, 
-                                           0, 
+  device->lpVtbl->CreateShaderResourceView(device,
+                                           (ID3D11Resource *)*texture,
+                                           0,
                                            view);
+}
+
+// nb: 2x2 box filter, averaged in linear light (so shrunk images don't darken) and
+// weighted by alpha (so fully transparent pixels don't bleed their color into edges)
+internal void
+r_downsample_rgba(u8 *src, u32 src_w, u32 src_h, u8 *dst, u32 dst_w, u32 dst_h)
+{
+  for(u32 y = 0; y < dst_h; y += 1)
+  {
+    u32 y0 = Min(y * 2,     src_h - 1);
+    u32 y1 = Min(y * 2 + 1, src_h - 1);
+    for(u32 x = 0; x < dst_w; x += 1)
+    {
+      u32 x0 = Min(x * 2,     src_w - 1);
+      u32 x1 = Min(x * 2 + 1, src_w - 1);
+      u8 *samples[4] =
+      {
+        src + (y0 * src_w + x0) * 4,
+        src + (y0 * src_w + x1) * 4,
+        src + (y1 * src_w + x0) * 4,
+        src + (y1 * src_w + x1) * 4,
+      };
+
+      f32 r = 0, g = 0, b = 0, a_sum = 0;
+      for(u32 i = 0; i < 4; i += 1)
+      {
+        f32 a = samples[i][3] * (1.0f / 255.0f);
+        r += r_srgb_to_linear[samples[i][0]] * a;
+        g += r_srgb_to_linear[samples[i][1]] * a;
+        b += r_srgb_to_linear[samples[i][2]] * a;
+        a_sum += a;
+      }
+
+      u8 *out = dst + (y * dst_w + x) * 4;
+      if(a_sum > 0.0f)
+      {
+        f32 inv = 4095.0f / a_sum;
+        out[0] = r_linear_to_srgb[(u32)(r * inv + 0.5f)];
+        out[1] = r_linear_to_srgb[(u32)(g * inv + 0.5f)];
+        out[2] = r_linear_to_srgb[(u32)(b * inv + 0.5f)];
+      }
+      else
+      {
+        out[0] = out[1] = out[2] = 0;
+      }
+      out[3] = (u8)(a_sum * (255.0f / 4.0f) + 0.5f);
+    }
+  }
+}
+
+internal void
+r_create_gpu_texture_mipped(ID3D11Device3 *device, Arena *arena,
+                            u32 width, u32 height, u8 *data,
+                            ID3D11Texture2D **texture, ID3D11ShaderResourceView **view)
+{
+  u32 mip_count = 1;
+  for(u32 dim = Max(width, height); dim > 1; dim >>= 1)
+  {
+    mip_count += 1;
+  }
+
+  //- nb: build every level from the one above it
+  Temp temp = temp_begin(arena);
+  D3D11_SUBRESOURCE_DATA *levels = arena_push(temp.arena, sizeof(D3D11_SUBRESOURCE_DATA) * mip_count);
+  levels[0] = (D3D11_SUBRESOURCE_DATA){data, width * 4, 0};
+  u32 level_w = width;
+  u32 level_h = height;
+  for(u32 i = 1; i < mip_count; i += 1)
+  {
+    u32 next_w = Max(level_w / 2, 1);
+    u32 next_h = Max(level_h / 2, 1);
+    u8 *next = arena_push(temp.arena, next_w * next_h * 4);
+    r_downsample_rgba((u8 *)levels[i - 1].pSysMem, level_w, level_h, next, next_w, next_h);
+    levels[i] = (D3D11_SUBRESOURCE_DATA){next, next_w * 4, 0};
+    level_w = next_w;
+    level_h = next_h;
+  }
+
+  //- nb: create texture with the whole chain
+  D3D11_TEXTURE2D_DESC texture_desc = {0};
+  {
+    texture_desc.Width              = width;
+    texture_desc.Height             = height;
+    texture_desc.MipLevels          = mip_count;
+    texture_desc.ArraySize          = 1;
+    texture_desc.Format             = DXGI_FORMAT_R8G8B8A8_UNORM;
+    texture_desc.SampleDesc.Count   = 1;
+    texture_desc.Usage              = D3D11_USAGE_IMMUTABLE;
+    texture_desc.BindFlags          = D3D11_BIND_SHADER_RESOURCE;
+  }
+  // nb: can fail, e.g. for images past the 16384 texture size limit
+  if(SUCCEEDED(device->lpVtbl->CreateTexture2D(device, &texture_desc, levels, texture)))
+  {
+    device->lpVtbl->CreateShaderResourceView(device, (ID3D11Resource *)*texture, 0, view);
+  }
+  temp_end(temp);
 }
 
 internal R_Handle
