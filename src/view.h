@@ -15,14 +15,19 @@
 
 3. Read from argv, find the picture index in the current directory and display that first.
 -  If we we this, pico can finally be uesd as a normal image viewer. 
-
-4. Load thumbnails in the background
 */
 
 #include <wincodec.h>
 
 #define VIEW_NEIGHBOR_COUNT  5
 #define VIEW_KEEP_COUNT      VIEW_NEIGHBOR_COUNT * 3
+
+//- nb: thumbnail strip
+#define VIEW_THUMB_SIZE            72  // nb: thumbnails are decoded to fit this, drawn 1:1
+#define VIEW_THUMB_PAD             8
+#define VIEW_THUMB_CELL            (VIEW_THUMB_SIZE + VIEW_THUMB_PAD)
+#define VIEW_STRIP_HEIGHT          (VIEW_THUMB_SIZE + VIEW_THUMB_PAD * 2)
+#define VIEW_MAX_THUMBS_IN_FLIGHT  8   // nb: keeps scrolling past thumbnails from flooding the queue
 
 #define THREADING_ENABLED          1
 #if THREADING_ENABLED
@@ -37,6 +42,8 @@ struct View_ThreadWorkItem
 {
   String8 filename;
   u32     idx;
+  u32     generation; // nb: dir_generation at push time, stale if it no longer matches
+  b32     is_thumb;
   b32     should_kill;
 };
 
@@ -47,20 +54,27 @@ struct View_ThreadWorkResult
   ID3D11ShaderResourceView *view;
   
   u32                      idx;
+  u32                      generation;
+  b32                      is_thumb;
   u32                      width;
   u32                      height;
 };
 
+// nb: two rings sharing one lock and semaphore. Workers drain full images
+// first, so thumbnails never delay the image the user is looking at.
 typedef struct View_ThreadWorkQueue View_ThreadWorkQueue;
 struct View_ThreadWorkQueue
 {
   View_ThreadWorkItem items[VIEW_THREAD_QUEUE_CAPACITY];
+  View_ThreadWorkItem thumb_items[VIEW_THREAD_QUEUE_CAPACITY];
   CRITICAL_SECTION critical_section;
   HANDLE semaphore;
-  //__declspec(align(64)) 
+  //__declspec(align(64))
   u32 tail;
-  //__declspec(align(64)) 
+  //__declspec(align(64))
   u32 head;
+  u32 thumb_tail;
+  u32 thumb_head;
 };
 
 typedef struct View_ThreadResultQueue View_ThreadResultQueue;
@@ -86,7 +100,7 @@ struct View_ThreadContext
 void view_init_threads();
 void view_destroy_threads();
 DWORD WINAPI view_thread_proc(LPVOID *param);
-b32 view_push_work(View_ThreadWorkQueue *queue, u32 idx, String8 filename, b32 should_kill);
+b32 view_push_work(View_ThreadWorkQueue *queue, u32 idx, String8 filename, b32 is_thumb, b32 should_kill);
 void view_poll_result(View_ThreadResultQueue *queue);
 #endif //THREADING_ENABLED
 
@@ -99,6 +113,12 @@ struct View_Image
   Vec2              size;
   b32               is_loaded;
   b32               is_processing; // so threads dont attempt to load the same image multiple times
+
+  //- nb: thumbnail, kept for the lifetime of the folder
+  R_Handle          thumb;
+  Vec2              thumb_size;
+  b32               thumb_loaded;
+  b32               thumb_processing;
 };
 
 typedef struct View_State View_State;
@@ -119,14 +139,21 @@ struct View_State
   View_ThreadContext     *thread_context;
   View_ThreadWorkQueue    thread_work_queue;
   View_ThreadResultQueue  thread_result_queue;
+  u32                     dir_generation; // nb: bumped on folder switch, guarded by the work queue lock
+  u32                     thumbs_in_flight;
 #endif
-  
+  u32                     work_in_flight; // nb: pushed jobs whose results haven't been polled yet
+
   //- nb: display data
   Vec2               current_offset;
   Vec2               current_size;
   Vec2               target_offset;
   Vec2               target_size;
   b32                is_animating;
+
+  //- nb: thumbnail strip, horizontal scroll in pixels
+  f32                strip_current_scroll;
+  f32                strip_target_scroll;
   ////////////////////////////////
 };
 
@@ -139,9 +166,11 @@ internal b32  view_animate();
 internal void view_reset_image();
 internal void view_reset_dir();
 
-internal void *view_load_file(Arena *arena, IWICImagingFactory *factory, String8 filename, u32 *out_width, u32 *out_height);
+// nb: max_dim > 0 scales the image down to fit a max_dim x max_dim box while decoding
+internal void *view_load_file(Arena *arena, IWICImagingFactory *factory, String8 filename, u32 max_dim, u32 *out_width, u32 *out_height);
 
 internal void view_load_image(u32 idx);
+internal void view_load_thumb(u32 idx);
 internal void view_unload_image(u32 idx);
 internal String8 view_strip_to_directory(String8 str);
 internal void view_parse_argv(Arena *arena, String8 str);
@@ -159,6 +188,14 @@ internal void view_image_previous();
 // TODO(nb): better interface for these
 internal void view_zoom(i16 delta, iVec2 anchor);
 internal void view_pan(Vec2 vel);
+
+//- nb: thumbnail strip
+internal f32  view_strip_max_scroll();
+internal void view_strip_draw();
+internal b32  view_strip_contains(iVec2 pos);
+internal void view_strip_scroll(i16 delta);
+internal void view_strip_click(iVec2 pos);
+internal void view_strip_center_on_current();
 
 global View_State *view_state = 0;
 

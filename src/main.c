@@ -231,11 +231,16 @@ LRESULT CALLBACK WndProc(HWND hwnd,
     local_persist iVec2 pan_pos = {0};
     case WM_LBUTTONDOWN:
     {
-      pan_pos = (iVec2) 
+      pan_pos = (iVec2)
       {
-        GET_X_LPARAM(lParam), 
+        GET_X_LPARAM(lParam),
         GET_Y_LPARAM(lParam)
       };
+      if(view_strip_contains(pan_pos))
+      {
+        view_strip_click(pan_pos);
+        break;
+      }
       is_panning = 1;
       SetCapture(hwnd);
     }
@@ -261,7 +266,14 @@ LRESULT CALLBACK WndProc(HWND hwnd,
         mouse_pt.x,
         mouse_pt.y
       };
-      view_zoom(delta, pos);
+      if(view_strip_contains(pos))
+      {
+        view_strip_scroll(delta);
+      }
+      else
+      {
+        view_zoom(delta, pos);
+      }
     }
     break;
     
@@ -572,28 +584,14 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       arena_clear(frame_arena);
       r_begin_frame(frame_arena);
       f_frame();
-      view_animate(p_delta);
-      view_draw();
-      
-      //- nb: draw scrollbar
-      {
-        if(view_state->image_count > 0)
-        {
-          f32 step        = (f32)r_state->width / view_state->image_count;
-          f32 start_point = (f32)(view_state->image_idx) * step;
-          if(view_state->image_idx + 1 != view_state->image_count)
-          {
-            r_draw_quad(start_point,         (f32)r_state->height - 10,
-                        (f32)r_state->width, (f32)r_state->height,
-                        127, 127, 127, 127, 0xff202020,
-                        f_state->atlas->texture);
-          }
-        }
-      }
-      
 #if THREADING_ENABLED
+      // nb: poll before drawing so finished loads show this frame, and so
+      // view_draw() can queue more thumbnails as soon as slots free up
       view_poll_result(view_state->thread_context->result_queue);
 #endif
+      view_animate(p_delta);
+      view_draw();
+
       if(view_state->image_count == 0)
       {
         f_draw_string_fallback(arena, String("No images found in directory"), 0, 0, 0xffffffff);
@@ -676,7 +674,8 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       ////////////////////////////////
       
       //- nb: calculate frame time
-      if(!view_state->is_animating)
+      // nb: keep rendering while loads are in flight so results show up without input
+      if(!view_state->is_animating && view_state->work_in_flight == 0)
       {
         WaitMessage();
         QueryPerformanceCounter(&p_frame_start);

@@ -25,9 +25,10 @@ view_init_threads(Arena *arena)
   thread_context->work_queue   = &view_state->thread_work_queue;
   thread_context->result_queue = &view_state->thread_result_queue;
   
+  // nb: counts items across both rings
   thread_context->work_queue->semaphore = CreateSemaphore(NULL,
                                                           0,
-                                                          VIEW_THREAD_QUEUE_CAPACITY,
+                                                          VIEW_THREAD_QUEUE_CAPACITY * 2,
                                                           NULL);
   view_state->thread_context = thread_context;
   
@@ -44,7 +45,7 @@ view_destroy_threads()
   // nb: send a poison pill to all threads
   for(u32 i = 0; i < VIEW_NUM_THREADS; i += 1)
   {
-    view_push_work(view_state->thread_context->work_queue, 0, String(""), 1);
+    view_push_work(view_state->thread_context->work_queue, 0, String(""), 0, 1);
   }
   
   // nb: wait for threads and close theem
@@ -64,9 +65,12 @@ view_destroy_threads()
   while(queue->head != queue->tail) 
   {
     View_ThreadWorkResult res = queue->items[IndexMask(queue->head, VIEW_THREAD_QUEUE_CAPACITY)];
-    View_Image *img = &view_state->images[res.idx];
-    img->is_loaded = 0;
-    img->is_processing = 0;
+    if(res.generation == view_state->dir_generation && !res.is_thumb)
+    {
+      View_Image *img = &view_state->images[res.idx];
+      img->is_loaded = 0;
+      img->is_processing = 0;
+    }
     SafeRelease(res.texture);
     SafeRelease(res.view);
     queue->head++;
@@ -106,26 +110,52 @@ view_thread_proc(LPVOID *param)
     
     //- nb: pop work item
     View_ThreadWorkItem item;
+    String8 filename = {0};
+    b32 is_stale = 0;
     EnterCriticalSection(&ctx->work_queue->critical_section);
-    item = ctx->work_queue->items[IndexMask(ctx->work_queue->head, VIEW_THREAD_QUEUE_CAPACITY)];
-    ctx->work_queue->head++;
+    // nb: full images take priority over thumbnails
+    if(ctx->work_queue->head != ctx->work_queue->tail)
+    {
+      item = ctx->work_queue->items[IndexMask(ctx->work_queue->head, VIEW_THREAD_QUEUE_CAPACITY)];
+      ctx->work_queue->head++;
+    }
+    else
+    {
+      item = ctx->work_queue->thumb_items[IndexMask(ctx->work_queue->thumb_head, VIEW_THREAD_QUEUE_CAPACITY)];
+      ctx->work_queue->thumb_head++;
+    }
+    // nb: item.filename lives in dir_arena, which is cleared on folder switch. The generation is
+    // bumped under this lock before clearing, so copying here is safe as long as it isn't stale.
+    is_stale = item.generation != view_state->dir_generation;
+    if(!is_stale && !item.should_kill)
+    {
+      filename = str8_cpy(local_arena, item.filename);
+    }
     LeaveCriticalSection(&ctx->work_queue->critical_section);
-    
+
     // nb: kill thread
     if(item.should_kill != 0)
     {
       break;
     }
-    
+
+    // nb: folder changed since this was queued, skip it
+    if(is_stale)
+    {
+      continue;
+    }
+
     View_ThreadWorkResult result = {0};
     result.idx = item.idx;
-    
+    result.generation = item.generation;
+    result.is_thumb = item.is_thumb;
+
     ////////////////////////////////
     //- nb: load image and set data
-    String16 str16 = str16_from_8(local_arena, item.filename);
     u32 width = 0;
     u32 height = 0;
-    u8 *pixels = view_load_file(local_arena, local_wic_factory, item.filename, &width, &height);
+    u32 max_dim = item.is_thumb ? VIEW_THUMB_SIZE : 0;
+    u8 *pixels = view_load_file(local_arena, local_wic_factory, filename, max_dim, &width, &height);
     if(pixels) r_create_gpu_texture(ctx->device, width, height, pixels, &result.texture, &result.view);
     result.width = width;
     result.height = height;
@@ -149,21 +179,25 @@ view_thread_proc(LPVOID *param)
 }
 
 b32
-view_push_work(View_ThreadWorkQueue *queue, u32 idx, String8 filename, b32 should_kill)
+view_push_work(View_ThreadWorkQueue *queue, u32 idx, String8 filename, b32 is_thumb, b32 should_kill)
 {
   EnterCriticalSection(&queue->critical_section);
+  u32 *tail = is_thumb ? &queue->thumb_tail : &queue->tail;
+  u32 *head = is_thumb ? &queue->thumb_head : &queue->head;
+  View_ThreadWorkItem *items = is_thumb ? queue->thumb_items : queue->items;
+
   // nb: return 0 if the queue is full
-  if((queue->tail - queue->head) >= VIEW_THREAD_QUEUE_CAPACITY) 
+  if((*tail - *head) >= VIEW_THREAD_QUEUE_CAPACITY)
   {
     LeaveCriticalSection(&queue->critical_section);
     return 0;
   }
-  
-  View_ThreadWorkItem* item = &queue->items[IndexMask(queue->tail, VIEW_THREAD_QUEUE_CAPACITY)];
-  u32 size = sizeof(View_ThreadWorkItem);
-  u32 size2 = sizeof(View_ThreadWorkResult);
-  queue->tail++;
+
+  View_ThreadWorkItem* item = &items[IndexMask(*tail, VIEW_THREAD_QUEUE_CAPACITY)];
+  *tail += 1;
   item->idx = idx;
+  item->generation = view_state->dir_generation;
+  item->is_thumb = is_thumb;
   item->should_kill = should_kill;
   item->filename = filename; 
   LeaveCriticalSection(&queue->critical_section);
@@ -179,17 +213,38 @@ view_poll_result(View_ThreadResultQueue *queue)
   {
     View_ThreadWorkResult res = queue->items[IndexMask(queue->head, VIEW_THREAD_QUEUE_CAPACITY)];
     u32 idx = res.idx;
-    
+    queue->head++;
+
+    // nb: loaded from a previous folder, idx doesn't refer to the current image list
+    if(res.generation != view_state->dir_generation)
+    {
+      SafeRelease(res.view);
+      SafeRelease(res.texture);
+      continue;
+    }
+
     // nb: get a texture pointer from the pool
     R_Tex2D *texture = r_get_first_free_tex2d();
-    
+
     texture->width  = res.width;
     texture->height = res.height;
     texture->texture = res.texture;
     texture->view = res.view;
-    
+
     R_Handle handle = r_handle_from_tex2d(texture);
     View_Image *img = &view_state->images[idx];
+    view_state->work_in_flight -= 1;
+
+    if(res.is_thumb)
+    {
+      view_state->thumbs_in_flight -= 1;
+      img->thumb = handle;
+      img->thumb_loaded = 1;
+      img->thumb_processing = 0;
+      img->thumb_size = (Vec2){(f32)res.width, (f32)res.height};
+      continue;
+    }
+
     img->texture = handle;
     img->is_loaded = 1;
     img->is_processing = 0;
@@ -201,8 +256,6 @@ view_poll_result(View_ThreadResultQueue *queue)
     {
       view_reset_image();
     }
-    
-    queue->head++;
   }
   LeaveCriticalSection(&queue->critical_section);
 }
@@ -245,8 +298,12 @@ view_destroy()
     {
       r_tex2d_release(view_state->images[idx].texture);
     }
+    if(view_state->images[idx].thumb_loaded == 1)
+    {
+      r_tex2d_release(view_state->images[idx].thumb);
+    }
   }
-  
+
   arena_release(view_state->dir_arena);
 }
 
@@ -267,6 +324,7 @@ view_draw()
     r_set_transform(0, 0, 1, 1);
 #endif
   }
+  view_strip_draw();
 }
 
 internal b32
@@ -288,16 +346,20 @@ view_animate(double dt)
   // nb: step vectors forward
   view_state->current_size   = vec2_add(view_state->current_size,   vec2_scale(size_err, blend));
   view_state->current_offset = vec2_add(view_state->current_offset, vec2_scale(offset_err, blend));
-  
+
+  f32 scroll_err = view_state->strip_target_scroll - view_state->strip_current_scroll;
+  view_state->strip_current_scroll += scroll_err * blend;
+
   // nb: settling check
   f32 size_dist_sq   = vec2_dot(size_err, size_err);
   f32 offset_dist_sq = vec2_dot(offset_err, offset_err);
-  
-  if(size_dist_sq < 0.01f && offset_dist_sq < 0.01f)
+
+  if(size_dist_sq < 0.01f && offset_dist_sq < 0.01f && fabsf(scroll_err) < 0.1f)
   {
     view_state->current_size   = view_state->target_size;
     view_state->current_offset = view_state->target_offset;
-    
+    view_state->strip_current_scroll = view_state->strip_target_scroll;
+
     view_state->is_animating = 0; 
     need_redraw = 0;
   }
@@ -315,7 +377,8 @@ view_reset_image()
   }
   // TODO(nb): re-center on window size change
   
-  const iVec2 win_size = (iVec2){r_state->width, r_state->height};
+  // nb: fit into the area above the thumbnail strip
+  const iVec2 win_size = (iVec2){r_state->width, Max((i32)r_state->height - VIEW_STRIP_HEIGHT, 1)};
   const iVec2 img_size = (iVec2){(u32)img->size.x, (u32)img->size.y};
   
   f32 scale_factor = Min(((f32)win_size.x / (f32)img_size.x), ((f32)win_size.y / (f32)img_size.y));
@@ -364,18 +427,20 @@ view_load_image(u32 idx)
   if(img->is_loaded == 0 && img->is_processing == 0)
   {
 #if THREADING_ENABLED
-    b32 pushed = view_push_work(view_state->thread_context->work_queue, idx, img->filename, 0);
+    b32 pushed = view_push_work(view_state->thread_context->work_queue, idx, img->filename, 0, 0);
     if(pushed)
     {
       img->is_processing = 1;
+      view_state->work_in_flight += 1;
     }
 #else
     Temp temp = scratch_begin();
     u32 width;
     u32 height;
-    void *pixels = view_load_file(temp.arena, 
-                                  view_state->wic_factory, 
+    void *pixels = view_load_file(temp.arena,
+                                  view_state->wic_factory,
                                   img->filename,
+                                  0,
                                   &width,
                                   &height);
     // TODO(nb): don't rely on this arena
@@ -388,6 +453,27 @@ view_load_image(u32 idx)
     img->is_processing = 0;
 #endif
   }
+}
+
+internal void
+view_load_thumb(u32 idx)
+{
+#if THREADING_ENABLED
+  View_Image *img = &view_state->images[idx];
+  if(img->thumb_loaded || img->thumb_processing || view_state->thumbs_in_flight >= VIEW_MAX_THUMBS_IN_FLIGHT)
+  {
+    return;
+  }
+  // nb: if the push fails the queue is full, view_strip_draw() retries next frame
+  if(view_push_work(view_state->thread_context->work_queue, idx, img->filename, 1, 0))
+  {
+    img->thumb_processing = 1;
+    view_state->thumbs_in_flight += 1;
+    view_state->work_in_flight += 1;
+  }
+#else
+  UNREFERENCED_PARAMETER(idx); // TODO(nb): thumbnails are only loaded with threading enabled
+#endif
 }
 
 internal void
@@ -512,13 +598,17 @@ view_get_images_in_directory(Arena *arena, String8 path)
     return;
   }
   
-  // TODO(nb): We need to properly sync the threads to make sure
-  // directory switching can not take place while threads are busy
-  // loading pictures from the now previous directory.
-  // 1. clear/free old data
-  // 2. wait for threads
-  // 3. load new stuff below
-  
+#if THREADING_ENABLED
+  // nb: invalidate queued and in-flight work for the old folder. Must happen under the
+  // work queue lock and before dir_arena is cleared, since workers copy filenames from it.
+  EnterCriticalSection(&view_state->thread_work_queue.critical_section);
+  view_state->dir_generation += 1;
+  LeaveCriticalSection(&view_state->thread_work_queue.critical_section);
+  // nb: old jobs are now stale and are dropped without being counted down
+  view_state->thumbs_in_flight = 0;
+  view_state->work_in_flight   = 0;
+#endif
+
   //- nb: free old data
   for(u32 idx = 0; idx < view_state->image_count; idx += 1)
   {
@@ -526,11 +616,17 @@ view_get_images_in_directory(Arena *arena, String8 path)
     {
       r_tex2d_release(view_state->images[idx].texture);
     }
+    if(view_state->images[idx].thumb_loaded == 1)
+    {
+      r_tex2d_release(view_state->images[idx].thumb);
+    }
   }
   arena_clear(arena);
   view_state->current_dir = str8_cpy(arena, path);
   view_state->image_count = 0;
   view_state->image_idx   = 0;
+  view_state->strip_current_scroll = 0;
+  view_state->strip_target_scroll  = 0;
   
   //- nb: accepted files
   String8List list = {0};
@@ -606,7 +702,7 @@ view_get_idx_from_filename(String8 filename, u32 *idx)
 }
 
 internal void *
-view_load_file(Arena *arena, IWICImagingFactory *factory, String8 filename, u32 *out_width, u32 *out_height)
+view_load_file(Arena *arena, IWICImagingFactory *factory, String8 filename, u32 max_dim, u32 *out_width, u32 *out_height)
 {
   String16 str16 = str16_from_8(arena, filename);
   
@@ -625,8 +721,13 @@ view_load_file(Arena *arena, IWICImagingFactory *factory, String8 filename, u32 
   
   // nb: get the first frame
   IWICBitmapFrameDecode *frame;
-  decoder->lpVtbl->GetFrame(decoder, 0, &frame);
-  
+  hr = decoder->lpVtbl->GetFrame(decoder, 0, &frame);
+  if(FAILED(hr))
+  {
+    decoder->lpVtbl->Release(decoder);
+    return NULL;
+  }
+
   // nb: convert to RGBA
   IWICFormatConverter *converter;
   factory->lpVtbl->CreateFormatConverter(factory, &converter);
@@ -637,21 +738,51 @@ view_load_file(Arena *arena, IWICImagingFactory *factory, String8 filename, u32 
                                 NULL,
                                 0.0f,
                                 WICBitmapPaletteTypeCustom);
-  
-  // nb: copy pixels to buffer
-  u32 width; 
+
+  u32 width;
   u32 height;
   converter->lpVtbl->GetSize(converter, &width, &height);
-  
+  IWICBitmapSource *source = (IWICBitmapSource *)converter;
+
+  // nb: scale down to fit max_dim x max_dim, keeping the aspect ratio
+  IWICBitmapScaler *scaler = NULL;
+  IWICFormatConverter *scaled_converter = NULL;
+  if(max_dim > 0 && (width > max_dim || height > max_dim))
+  {
+    f32 scale = Min((f32)max_dim / (f32)width, (f32)max_dim / (f32)height);
+    u32 scaled_w = Max((u32)((f32)width  * scale + 0.5f), 1);
+    u32 scaled_h = Max((u32)((f32)height * scale + 0.5f), 1);
+    // NOTE(nb): the scaler doesn't keep the input format, it can output BGRA (red/blue swapped),
+    // so convert its output back to RGBA.
+    if(SUCCEEDED(factory->lpVtbl->CreateBitmapScaler(factory, &scaler)) &&
+       SUCCEEDED(scaler->lpVtbl->Initialize(scaler, source, scaled_w, scaled_h, WICBitmapInterpolationModeFant)) &&
+       SUCCEEDED(factory->lpVtbl->CreateFormatConverter(factory, &scaled_converter)) &&
+       SUCCEEDED(scaled_converter->lpVtbl->Initialize(scaled_converter,
+                                                      (IWICBitmapSource *)scaler,
+                                                      &GUID_WICPixelFormat32bppRGBA,
+                                                      WICBitmapDitherTypeNone,
+                                                      NULL,
+                                                      0.0f,
+                                                      WICBitmapPaletteTypeCustom)))
+    {
+      source = (IWICBitmapSource *)scaled_converter;
+      width  = scaled_w;
+      height = scaled_h;
+    }
+  }
+
+  // nb: copy pixels to buffer
   UINT stride = width * 4; // 4 bytes per pixel (RGBA)
   UINT buffer_size = stride * height;
-  
+
   void *pixels = arena_push(arena, buffer_size);
-  converter->lpVtbl->CopyPixels(converter, 
-                                NULL,
-                                stride, 
-                                buffer_size, 
-                                (BYTE*)pixels);
+  source->lpVtbl->CopyPixels(source,
+                             NULL,
+                             stride,
+                             buffer_size,
+                             (BYTE*)pixels);
+  SafeRelease(scaled_converter);
+  SafeRelease(scaler);
   if(out_width)
   {
     *out_width = width;
@@ -757,6 +888,8 @@ view_set_image(u32 idx)
     view_load_image(neighbor_idx);
   }
   
+  view_strip_center_on_current();
+
   // NOTE(nb): we need to reset on every image swap but the first. As it stands, the main thread
   // also calls view_reset() in view_poll_result because by the time this current
   // function is called on program launch, threads have not been polled yet,
@@ -854,5 +987,109 @@ internal void
 view_pan(Vec2 vel)
 {
   view_state->target_offset = vec2_add(view_state->target_offset, vel);
+  view_state->is_animating = 1;
+}
+
+////////////////////////////////
+//~ nb: Thumbnail strip
+
+// nb: solid colored rect, samples the 3x3 white texels reserved in the first font atlas
+internal void
+view_draw_rect(f32 x, f32 y, f32 w, f32 h, u32 color)
+{
+  r_draw_quad(x, y, w, h, 127, 127, 127, 127, color, f_state->atlas->texture);
+}
+
+internal f32
+view_strip_max_scroll()
+{
+  f32 content_w = (f32)(view_state->image_count * VIEW_THUMB_CELL + VIEW_THUMB_PAD);
+  return Max(content_w - (f32)r_state->width, 0.0f);
+}
+
+internal void
+view_strip_draw()
+{
+  if(view_state->image_count == 0)
+  {
+    return;
+  }
+  
+  f32 strip_y = (f32)r_state->height - VIEW_STRIP_HEIGHT;
+  f32 cell_y  = strip_y + VIEW_THUMB_PAD;
+  f32 scroll  = view_state->strip_current_scroll;
+  
+  // nb: visible range [first, last)
+  u32 first = (u32)(Max(scroll - VIEW_THUMB_PAD, 0.0f) / VIEW_THUMB_CELL);
+  u32 last  = (u32)((scroll + (f32)r_state->width) / VIEW_THUMB_CELL) + 1;
+  last = Min(last, view_state->image_count);
+  
+  //- nb: background, selection outline and placeholders. Drawn in one pass so they share a batch.
+  view_draw_rect(0, strip_y, (f32)r_state->width, VIEW_STRIP_HEIGHT, 0xf0141414);
+  for(u32 idx = first; idx < last; idx += 1)
+  {
+    f32 cell_x = floorf(VIEW_THUMB_PAD + (f32)(idx * VIEW_THUMB_CELL) - scroll);
+    if(idx == view_state->image_idx)
+    {
+      view_draw_rect(cell_x - 2, cell_y - 2, VIEW_THUMB_SIZE + 4, VIEW_THUMB_SIZE + 4, 0xffffffff);
+    }
+    view_draw_rect(cell_x, cell_y, VIEW_THUMB_SIZE, VIEW_THUMB_SIZE, 0xff2a2a2a);
+  }
+  
+  //- nb: thumbnails, centered in their cell at 1:1 so point sampling stays crisp
+  for(u32 idx = first; idx < last; idx += 1)
+  {
+    View_Image *img = &view_state->images[idx];
+    if(!img->thumb_loaded)
+    {
+      view_load_thumb(idx);
+      continue;
+    }
+    f32 cell_x = floorf(VIEW_THUMB_PAD + (f32)(idx * VIEW_THUMB_CELL) - scroll);
+    f32 x = cell_x + floorf((VIEW_THUMB_SIZE - img->thumb_size.x) * 0.5f);
+    f32 y = cell_y + floorf((VIEW_THUMB_SIZE - img->thumb_size.y) * 0.5f);
+    u32 color = (idx == view_state->image_idx) ? 0xffffffff : 0xffa0a0a0; // nb: dim the others
+    r_draw_quad(x, y, img->thumb_size.x, img->thumb_size.y, 0, 0, 65535, 65535, color, img->thumb);
+  }
+}
+
+internal b32
+view_strip_contains(iVec2 pos)
+{
+  return view_state->image_count > 0 && pos.y >= (i32)r_state->height - VIEW_STRIP_HEIGHT;
+}
+
+internal void
+view_strip_scroll(i16 delta)
+{
+  // nb: one wheel notch scrolls three thumbnails, wheel up scrolls left
+  f32 target = view_state->strip_target_scroll - ((f32)delta / WHEEL_DELTA) * VIEW_THUMB_CELL * 3;
+  view_state->strip_target_scroll = Clamp(0.0f, target, view_strip_max_scroll());
+  view_state->is_animating = 1;
+}
+
+internal void
+view_strip_click(iVec2 pos)
+{
+  f32 x = (f32)pos.x + view_state->strip_current_scroll - VIEW_THUMB_PAD;
+  if(x < 0.0f)
+  {
+    return;
+  }
+  u32 idx = (u32)(x / VIEW_THUMB_CELL);
+  
+  // nb: ignore clicks in the gap between thumbnails
+  b32 on_thumb = x - (f32)(idx * VIEW_THUMB_CELL) < VIEW_THUMB_SIZE;
+  if(on_thumb && idx < view_state->image_count && idx != view_state->image_idx)
+  {
+    view_set_image(idx);
+  }
+}
+
+internal void
+view_strip_center_on_current()
+{
+  f32 thumb_center = VIEW_THUMB_PAD + (f32)(view_state->image_idx * VIEW_THUMB_CELL) + VIEW_THUMB_SIZE * 0.5f;
+  view_state->strip_target_scroll = Clamp(0.0f, thumb_center - (f32)r_state->width * 0.5f, view_strip_max_scroll());
   view_state->is_animating = 1;
 }
