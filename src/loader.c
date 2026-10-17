@@ -100,7 +100,15 @@ loader_thread_proc(LPVOID param)
   {
     // TODO(nb): use thread local scratch pool instead?
     arena_clear(local_arena);
-    WaitForSingleObject(work_queue->semaphore, INFINITE);
+
+    // nb: take the next job if there is one. If not, this worker is going idle: give back the
+    // memory its decodes committed (up to ~64MB for a 12MP image with mips) before sleeping.
+    // While busy it stays committed, so back-to-back jobs don't fault the pages in again.
+    if(WaitForSingleObject(work_queue->semaphore, 0) == WAIT_TIMEOUT)
+    {
+      arena_decommit_unused(local_arena);
+      WaitForSingleObject(work_queue->semaphore, INFINITE);
+    }
 
     //- nb: pop job
     Loader_Job job;
