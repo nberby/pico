@@ -8,19 +8,207 @@ ui_init(Arena *arena)
   ui_state = arena_push_zero(arena, sizeof(UI_State));
   ui_state->arena = arena;
   ui_state->font  = f_get_or_load_font_instance(arena, f_state->fallback_font_face, UI_INFO_FONT_SIZE);
+  ui_state->strip.last_image_idx = (u32)-1; // nb: center on the first update
+
+  //- nb: debug fonts
+  F_FontFace *consolas = f_get_or_load_font_face(arena, String("Consolas"), DWRITE_FONT_WEIGHT_REGULAR, DWRITE_FONT_STYLE_NORMAL);
+  F_FontFace *meiryo   = f_get_or_load_font_face(arena, String("Meiryo"), 0, 0);
+  ui_state->debug_font_small = f_get_or_load_font_instance(arena, consolas, 12);
+  ui_state->debug_font_large = f_get_or_load_font_instance(arena, consolas, 20);
+  ui_state->debug_font_cjk   = f_get_or_load_font_instance(arena, meiryo, 20);
+
+  // nb: images fit above the strip
+  view_state->bottom_inset = UI_STRIP_HEIGHT;
 }
 
 internal void
-ui_draw()
+ui_update(f64 dt)
 {
-  if(ui_state->show_info)
+  UI_Strip *strip = &ui_state->strip;
+
+  //- nb: follow the view
+  if(view_state->dir_serial != strip->last_dir_serial)
   {
-    ui_draw_info();
+    // nb: new folder, start from the left like the old list was never there
+    strip->current_scroll  = 0.0f;
+    strip->last_dir_serial = view_state->dir_serial;
+    strip->last_image_idx  = (u32)-1;
+  }
+  if(view_state->image_idx != strip->last_image_idx)
+  {
+    strip->last_image_idx = view_state->image_idx;
+    ui_strip_center_on_current();
+  }
+
+  //- nb: animate
+  if(strip->is_animating)
+  {
+    f32 blend = 1.0f - expf(-15.0f * (f32)dt);
+    f32 err   = strip->target_scroll - strip->current_scroll;
+    strip->current_scroll += err * blend;
+    if(fabsf(err) < 0.5f)
+    {
+      strip->current_scroll = strip->target_scroll;
+      strip->is_animating   = 0;
+    }
   }
 }
 
 internal void
-ui_draw_info()
+ui_draw(void)
+{
+  ui_strip_draw();
+  if(ui_state->show_info)
+  {
+    ui_draw_info();
+  }
+  if(view_state->image_count == 0)
+  {
+    f_draw_string_fallback(ui_state->arena, String("No images found in directory"), 0, 0, 0xffffffff);
+  }
+  if(ui_state->show_debug)
+  {
+    ui_draw_debug();
+  }
+}
+
+internal b32
+ui_is_animating(void)
+{
+  return ui_state->strip.is_animating;
+}
+
+internal void
+ui_set_debug_stats(f64 frame_time, f64 fps, Arena *frame_arena)
+{
+  ui_state->debug_stats.frame_time  = frame_time;
+  ui_state->debug_stats.fps         = fps;
+  ui_state->debug_stats.frame_arena = frame_arena;
+}
+
+////////////////////////////////
+//~ nb: Thumbnail strip
+
+internal f32
+ui_strip_max_scroll(void)
+{
+  f32 content_w = (f32)(view_state->image_count * UI_STRIP_THUMB_CELL + UI_STRIP_THUMB_PAD);
+  return Max(content_w - (f32)r_state->width, 0.0f);
+}
+
+internal void
+ui_strip_request_thumb(u32 idx)
+{
+#if THREADING_ENABLED
+  View_Image *img = &view_state->images[idx];
+  if(img->thumb_loaded || img->thumb_processing || loader_state->thumbs_in_flight >= UI_STRIP_MAX_THUMBS_IN_FLIGHT)
+  {
+    return;
+  }
+  // nb: if the push fails the queue is full, ui_strip_draw() retries next frame
+  if(loader_push_thumb(idx, img->filename, UI_STRIP_THUMB_SIZE))
+  {
+    img->thumb_processing = 1;
+  }
+#else
+  UNREFERENCED_PARAMETER(idx); // TODO(nb): thumbnails are only loaded with threading enabled
+#endif
+}
+
+internal void
+ui_strip_draw(void)
+{
+  if(view_state->image_count == 0)
+  {
+    return;
+  }
+
+  f32 strip_y = (f32)r_state->height - UI_STRIP_HEIGHT;
+  f32 cell_y  = strip_y + UI_STRIP_THUMB_PAD;
+  f32 scroll  = ui_state->strip.current_scroll;
+
+  // nb: visible range [first, last)
+  u32 first = (u32)(Max(scroll - UI_STRIP_THUMB_PAD, 0.0f) / UI_STRIP_THUMB_CELL);
+  u32 last  = (u32)((scroll + (f32)r_state->width) / UI_STRIP_THUMB_CELL) + 1;
+  last = Min(last, view_state->image_count);
+
+  //- nb: background, selection outline and placeholders. Drawn in one pass so they share a batch.
+  r_draw_rect(0, strip_y, (f32)r_state->width, UI_STRIP_HEIGHT, 0.0f, 0xf0141414);
+  for(u32 idx = first; idx < last; idx += 1)
+  {
+    f32 cell_x = floorf(UI_STRIP_THUMB_PAD + (f32)(idx * UI_STRIP_THUMB_CELL) - scroll);
+    if(idx == view_state->image_idx)
+    {
+      r_draw_rect(cell_x - 2, cell_y - 2, UI_STRIP_THUMB_SIZE + 4, UI_STRIP_THUMB_SIZE + 4, 0.0f, 0xffffffff);
+    }
+    r_draw_rect(cell_x, cell_y, UI_STRIP_THUMB_SIZE, UI_STRIP_THUMB_SIZE, 0.0f, 0xff2a2a2a);
+  }
+
+  //- nb: thumbnails, centered in their cell at 1:1 so point sampling stays crisp
+  for(u32 idx = first; idx < last; idx += 1)
+  {
+    View_Image *img = &view_state->images[idx];
+    if(!img->thumb_loaded)
+    {
+      ui_strip_request_thumb(idx);
+      continue;
+    }
+    f32 cell_x = floorf(UI_STRIP_THUMB_PAD + (f32)(idx * UI_STRIP_THUMB_CELL) - scroll);
+    f32 x = cell_x + floorf((UI_STRIP_THUMB_SIZE - img->thumb_size.x) * 0.5f);
+    f32 y = cell_y + floorf((UI_STRIP_THUMB_SIZE - img->thumb_size.y) * 0.5f);
+    u32 color = (idx == view_state->image_idx) ? 0xffffffff : 0xffa0a0a0; // nb: dim the others
+    r_draw_quad(x, y, img->thumb_size.x, img->thumb_size.y, 0, 0, 65535, 65535, color, img->thumb);
+  }
+}
+
+internal b32
+ui_strip_contains(iVec2 pos)
+{
+  return view_state->image_count > 0 && pos.y >= (i32)r_state->height - UI_STRIP_HEIGHT;
+}
+
+internal void
+ui_strip_scroll(i16 delta)
+{
+  // nb: one wheel notch scrolls three thumbnails, wheel up scrolls left
+  UI_Strip *strip = &ui_state->strip;
+  f32 target = strip->target_scroll - ((f32)delta / WHEEL_DELTA) * UI_STRIP_THUMB_CELL * 3;
+  strip->target_scroll = Clamp(0.0f, target, ui_strip_max_scroll());
+  strip->is_animating  = 1;
+}
+
+internal void
+ui_strip_click(iVec2 pos)
+{
+  f32 x = (f32)pos.x + ui_state->strip.current_scroll - UI_STRIP_THUMB_PAD;
+  if(x < 0.0f)
+  {
+    return;
+  }
+  u32 idx = (u32)(x / UI_STRIP_THUMB_CELL);
+
+  // nb: ignore clicks in the gap between thumbnails
+  b32 on_thumb = x - (f32)(idx * UI_STRIP_THUMB_CELL) < UI_STRIP_THUMB_SIZE;
+  if(on_thumb && idx < view_state->image_count && idx != view_state->image_idx)
+  {
+    view_set_image(idx);
+  }
+}
+
+internal void
+ui_strip_center_on_current(void)
+{
+  UI_Strip *strip = &ui_state->strip;
+  f32 thumb_center = UI_STRIP_THUMB_PAD + (f32)(view_state->image_idx * UI_STRIP_THUMB_CELL) + UI_STRIP_THUMB_SIZE * 0.5f;
+  strip->target_scroll = Clamp(0.0f, thumb_center - (f32)r_state->width * 0.5f, ui_strip_max_scroll());
+  strip->is_animating  = 1;
+}
+
+////////////////////////////////
+//~ nb: Info panel
+
+internal void
+ui_draw_info(void)
 {
   View_Image *img = view_get_current_image();
   if(!img)
@@ -96,6 +284,109 @@ ui_draw_info()
   }
 
   scratch_end(temp);
+}
+
+////////////////////////////////
+//~ nb: Debug overlay
+
+// TODO(nb): Get rid of this, or streamline it
+internal void
+ui_draw_debug_arena_stat(Arena *arena_to_see, char *label, f32 x, f32 y, u32 color)
+{
+  ArenaStats stats = arena_get_stats(arena_to_see);
+
+  char buffer[256];
+  int len = 0;
+  if (stats.blocks > 1)
+  {
+    len = sprintf_s(buffer, sizeof(buffer), "%s: %.1f MB (%llu bytes) / %llu MB (%u blocks)",
+                    label, (f32)stats.used / 1024/1024, stats.used, stats.reserved / 1024/1024, stats.blocks);
+  }
+  else
+  {
+    len = sprintf_s(buffer, sizeof(buffer), "%s: %.1f MB (%llu bytes) / %llu MB",
+                    label, (f32)stats.used / 1024/1024, stats.used, stats.reserved / 1024/1024);
+  }
+
+  if (len > 0)
+  {
+    f_draw_string(ui_state->arena, ui_state->debug_font_small, (String8){ buffer, (u64)len }, x, y, color);
+  }
+}
+
+internal void
+ui_draw_debug(void)
+{
+  Arena *arena = ui_state->arena;
+  UI_DebugStats *stats = &ui_state->debug_stats;
+
+  f_draw_string(arena, ui_state->debug_font_cjk,   String("日本語テストテキスト"), 400, 260, 0xffffffff);
+  f_draw_string(arena, ui_state->debug_font_small, String("actually caching different fonts now"), 400, 300, 0xffffffff);
+  f_draw_string(arena, ui_state->debug_font_large, String("actually caching different fonts now"), 400, 340, 0xffffffff);
+
+  //- nb: draw strings of images in folder
+  {
+    u32 ih = 140;
+    for(u32 idx = 0; idx < view_state->image_count; idx++)
+    {
+      View_Image img = view_state->images[idx];
+      f_draw_string_fallback(arena, img.filename, 0, (f32)ih, 0xffffffff);
+
+      if(img.is_loaded != 0)
+      {
+        f_draw_string_fallback(arena, String("Loaded"), 100, (f32)ih, 0xff2f5fff);
+      }
+      ih+=20;
+    }
+    f_draw_string_fallback(arena, String("CURRENT"), 160, (f32)view_state->image_idx * 20 + 140, 0xff2f5fff);
+  }
+
+  //- nb: draw font atlases
+  F_Atlas *atlas = f_state->atlas;
+  for(u32 idx = 0; atlas != NULL; idx++)
+  {
+    r_draw_quad((f32)(400 + idx * F_ATLAS_SIZE), 400, F_ATLAS_SIZE, F_ATLAS_SIZE, 0, 0, 65535, 65535, 0xffffffff, atlas->texture);
+    atlas = atlas->next;
+  }
+
+  //- nb: draw frame time
+  {
+    if(view_state->is_animating || ui_is_animating())
+    {
+      f_draw_string_fallback(arena, String("Animating"), 700, 40, 0xff0000FF);
+    }
+
+    char buff[128];
+    u32 len = sprintf_s(buff, 128, "frame time: %f", stats->frame_time);
+    f_draw_string_fallback(arena, ((String8){buff, len}), 700, 60, 0xffffffff);
+
+    len = sprintf_s(buff, 128, "fps: %.3f", stats->fps);
+    f_draw_string_fallback(arena, ((String8){buff, len}), 700, 80, 0xffffffff);
+  }
+
+  //- nb: draw arenas
+  {
+    f32 y = 20.0f;
+    f32 line_height = 20.0f;
+    u32 text_color = 0xffffffff;
+    ui_draw_debug_arena_stat(arena,                 "arena",                 0, y, text_color); y += line_height;
+    ui_draw_debug_arena_stat(stats->frame_arena,    "frame_arena",           0, y, text_color); y += line_height;
+    ui_draw_debug_arena_stat(view_state->dir_arena, "view_state->dir_arena", 0, y, text_color); y += line_height;
+    ui_draw_debug_arena_stat(scratch_pool[0],       "scratch_pool[0]",       0, y, text_color); y += line_height;
+    ui_draw_debug_arena_stat(scratch_pool[1],       "scratch_pool[1]",       0, y, text_color); y += line_height;
+  }
+
+  {
+    char buff[64];
+    u32 len = sprintf_s(buff, 64, "glyphs: %llu", glyph_counter);
+    f_draw_string_fallback(arena, (String8){buff, len}, 700, 100, 0xffffffff);
+    len = sprintf_s(buff, 64, "instances: %u", r_state->instance_count);
+    f_draw_string_fallback(arena, (String8){buff, len}, 700, 120, 0xffffffff);
+    len = sprintf_s(buff, 64, "draw calls: %llu", draw_call_counter);
+    f_draw_string_fallback(arena, (String8){buff, len}, 700, 140, 0xffffffff);
+    len = sprintf_s(buff, 64, "scratch used: %llu (%.1f MB)",scratch_used, (f32)scratch_used/1024/1024);
+    f_draw_string_fallback(arena, (String8){buff, len}, 700, 160, 0xffffffff);
+  }
 }
 
 ////////////////////////////////

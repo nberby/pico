@@ -23,7 +23,6 @@
 #include "util/stringutil.c"
 
 
-global int test_mode = 0;
 global u64 glyph_counter = 0;
 global u64 draw_call_counter = 0;
 
@@ -85,32 +84,27 @@ scratch_end(Temp temp)
 //~ nb: Module includes
 #include "render.c"
 #include "font.c"
+#include "decode.c"
+#include "loader.c"
 #include "view.c"
 #include "ui.c"
 
-// TODO(nb): Get rid of this, or streamline it
-internal void
-debug_draw_arena_stat(Arena *arena, F_FontInstance *instance, Arena *arena_to_see, char *label, f32 x, f32 y, u32 color)
+// nb: anything still moving that needs another frame right away
+internal b32
+app_is_animating(void)
 {
-  ArenaStats stats = arena_get_stats(arena_to_see);
-  
-  char buffer[256];
-  int len = 0;
-  if (stats.blocks > 1)
-  {
-    len = sprintf_s(buffer, sizeof(buffer), "%s: %.1f MB (%llu bytes) / %llu MB (%u blocks)", 
-                    label, (f32)stats.used / 1024/1024, stats.used, stats.reserved / 1024/1024, stats.blocks);
-  }
-  else
-  {
-    len = sprintf_s(buffer, sizeof(buffer), "%s: %.1f MB (%llu bytes) / %llu MB", 
-                    label, (f32)stats.used / 1024/1024, stats.used, stats.reserved / 1024/1024);
-  }
-  
-  if (len > 0)
-  {
-    f_draw_string(arena, instance, (String8){ buffer, (u64)len }, x, y, color);
-  }
+  return view_state->is_animating || ui_is_animating();
+}
+
+// nb: workers still have jobs whose results need to be shown
+internal b32
+app_is_loading(void)
+{
+#if THREADING_ENABLED
+  return loader_is_busy();
+#else
+  return 0;
+#endif
 }
 
 // nb: resize the swapchain, and re-fit the image and strip to the new window size
@@ -120,7 +114,7 @@ window_size_changed(u32 width, u32 height)
   if(r_window_size_changed(width, height))
   {
     view_reset_image();
-    view_strip_center_on_current();
+    ui_strip_center_on_current();
   }
 }
 
@@ -157,7 +151,7 @@ LRESULT CALLBACK WndProc(HWND hwnd,
       }
       else if(wParam == VK_SPACE)
       {
-        test_mode = !test_mode;
+        ui_state->show_debug = !ui_state->show_debug;
       }
       else if(wParam == VK_RIGHT)
       {
@@ -228,19 +222,19 @@ LRESULT CALLBACK WndProc(HWND hwnd,
       }
       else if(wParam == 'W')
       {
-        view_pan((Vec2){0, 100.0});
+        view_pan((Vec2){0, 100.0}, 1);
       }
       else if(wParam == 'A')
       {
-        view_pan((Vec2){100.0, 0});
+        view_pan((Vec2){100.0, 0}, 1);
       }
       else if(wParam == 'S')
       {
-        view_pan((Vec2){0, -100.0});
+        view_pan((Vec2){0, -100.0}, 1);
       }
       else if(wParam == 'D')
       {
-        view_pan((Vec2){-100.0, 0});
+        view_pan((Vec2){-100.0, 0}, 1);
       }
       
     }
@@ -256,9 +250,9 @@ LRESULT CALLBACK WndProc(HWND hwnd,
         GET_X_LPARAM(lParam),
         GET_Y_LPARAM(lParam)
       };
-      if(view_strip_contains(pan_pos))
+      if(ui_strip_contains(pan_pos))
       {
-        view_strip_click(pan_pos);
+        ui_strip_click(pan_pos);
         break;
       }
       is_panning = 1;
@@ -286,9 +280,9 @@ LRESULT CALLBACK WndProc(HWND hwnd,
         mouse_pt.x,
         mouse_pt.y
       };
-      if(view_strip_contains(pos))
+      if(ui_strip_contains(pos))
       {
-        view_strip_scroll(delta);
+        ui_strip_scroll(delta);
       }
       else
       {
@@ -308,18 +302,12 @@ LRESULT CALLBACK WndProc(HWND hwnd,
           GET_Y_LPARAM(lParam)
         };
         
-        iVec2 delta = 
+        Vec2 delta =
         {
-          current_pos.x - pan_pos.x,
-          current_pos.y - pan_pos.y
+          (f32)(current_pos.x - pan_pos.x),
+          (f32)(current_pos.y - pan_pos.y)
         };
-        
-        view_state->current_offset.x += (f32)delta.x;
-        view_state->current_offset.y += (f32)delta.y;
-        view_state->target_offset.x += (f32)delta.x;
-        view_state->target_offset.y += (f32)delta.y;
-        
-        
+        view_pan(delta, 0);
         pan_pos = current_pos;
       }
     }
@@ -498,16 +486,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
     view_get_images_in_directory(view_state->dir_arena, directory);
     view_set_image(0);
   }
-  
-  //- nb: font stuff
-  F_FontFace *consolas = f_get_or_load_font_face(arena, String("Consolas"), DWRITE_FONT_WEIGHT_REGULAR, DWRITE_FONT_STYLE_NORMAL);
-  F_FontFace *meiryo = f_get_or_load_font_face(arena, String("Meiryo"), 0, 0);
-  
-  F_FontInstance *consolas12 = f_get_or_load_font_instance(arena, consolas, 12);
-  F_FontInstance *consolas20 = f_get_or_load_font_instance(arena, consolas, 20);
-  F_FontInstance *meiryo20 = f_get_or_load_font_instance(arena, meiryo, 20);
-  
-  
+
   b32 should_quit = 0;
   ////////////////////////////////
   //- nb: message loop
@@ -539,88 +518,14 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       f_frame();
 #if THREADING_ENABLED
       // nb: poll before drawing so finished loads show this frame, and so
-      // view_draw() can queue more thumbnails as soon as slots free up
-      view_poll_result(view_state->thread_context->result_queue);
+      // ui_draw() can queue more thumbnails as soon as slots free up
+      view_poll_results();
 #endif
       view_animate(p_delta);
+      ui_update(p_delta);
       view_draw();
+      ui_set_debug_stats(p_delta, current_fps, frame_arena);
       ui_draw();
-
-      if(view_state->image_count == 0)
-      {
-        f_draw_string_fallback(arena, String("No images found in directory"), 0, 0, 0xffffffff);
-      }
-      
-      //- nb: Debug/test mode
-      if(test_mode)
-      {
-        f_draw_string(arena, meiryo20, String("日本語テストテキスト"), 400, 260, 0xffffffff);
-        f_draw_string(arena, consolas12, String("actually caching different fonts now"), 400, 300, 0xffffffff);
-        f_draw_string(arena, consolas20, String("actually caching different fonts now"), 400, 340, 0xffffffff);
-        
-        //- nb: draw strings of images in folder
-        {
-          u32 ih = 140;;
-          for(u32 idx = 0; idx < view_state->image_count; idx++)
-          {
-            View_Image img = view_state->images[idx];
-            f_draw_string_fallback(arena, img.filename, 0, (f32)ih, 0xffffffff);
-            
-            if(img.is_loaded != 0)
-            {
-              f_draw_string_fallback(arena, String("Loaded"), 100, (f32)ih, 0xff2f5fff);
-            }
-            ih+=20;
-          }
-          f_draw_string_fallback(arena, String("CURRENT"), 160, (f32)view_state->image_idx * 20 + 140, 0xff2f5fff);
-        }
-        
-        //- nb: draw font atlases
-        F_Atlas *atlas = f_state->atlas;
-        for(u32 idx = 0; atlas != NULL; idx++)
-        {
-          r_draw_quad((f32)(400 + idx * F_ATLAS_SIZE), 400, F_ATLAS_SIZE, F_ATLAS_SIZE, 0, 0, 65535, 65535, 0xffffffff, atlas->texture);
-          atlas = atlas->next;
-        }
-        
-        //- nb: draw frame time
-        {
-          if(view_state->is_animating)
-          {
-            f_draw_string_fallback(arena, String("Animating"), 700, 40, 0xff0000FF);
-          }
-          
-          char buff[128];
-          u32 len = sprintf_s(buff, 128, "frame time: %f", p_delta);
-          f_draw_string_fallback(arena, ((String8){buff, len}), 700, 60, 0xffffffff);
-          
-          len = sprintf_s(buff, 128, "fps: %.3f", current_fps);
-          f_draw_string_fallback(arena, ((String8){buff, len}), 700, 80, 0xffffffff);
-        }
-        
-        //- nb: draw arenas
-        {
-          f32 y = 20.0f;
-          f32 line_height = 20.0f;
-          u32 text_color = 0xffffffff;
-          debug_draw_arena_stat(arena, consolas12, arena,                "arena",  0, y, text_color); y += line_height;
-          debug_draw_arena_stat(arena, consolas12, frame_arena,          "frame_arena",  0, y, text_color); y += line_height;
-          debug_draw_arena_stat(arena, consolas12, view_state->dir_arena,"view_state->dir_arena",  0, y, text_color); y += line_height;
-          debug_draw_arena_stat(arena, consolas12, scratch_pool[0],      "scratch_pool[0]",        0, y, text_color); y += line_height;
-          debug_draw_arena_stat(arena, consolas12, scratch_pool[1],      "scratch_pool[1]",        0, y, text_color); y += line_height;}
-        
-        {
-          char buff[64];
-          u32 len = sprintf_s(buff, 64, "glyphs: %llu", glyph_counter);
-          f_draw_string_fallback(arena, (String8){buff, len}, 700, 100, 0xffffffff);
-          len = sprintf_s(buff, 64, "instances: %u", r_state->instance_count);
-          f_draw_string_fallback(arena, (String8){buff, len}, 700, 120, 0xffffffff);
-          len = sprintf_s(buff, 64, "draw calls: %llu", draw_call_counter);
-          f_draw_string_fallback(arena, (String8){buff, len}, 700, 140, 0xffffffff);
-          len = sprintf_s(buff, 64, "scratch used: %llu (%.1f MB)",scratch_used, (f32)scratch_used/1024/1024);
-          f_draw_string_fallback(arena, (String8){buff, len}, 700, 160, 0xffffffff);
-        }
-      }
       
       scratch_used = 0;
       ////////////////////////////////
@@ -629,7 +534,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       
       //- nb: calculate frame time
       // nb: keep rendering while loads are in flight so results show up without input
-      if(!view_state->is_animating && view_state->work_in_flight == 0)
+      if(!app_is_animating() && !app_is_loading())
       {
         // nb: a playing GIF wakes us for its next frame, otherwise wait for input
         u32 wait_ms = view_ms_until_redraw();
@@ -652,7 +557,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       {
         p_delta = 1.0 / 60.0;
       }
-      if(view_state->is_animating)
+      if(app_is_animating())
       {
         fps_frame_count++;
         fps_counter_timer += p_delta;
