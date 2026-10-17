@@ -117,6 +117,9 @@ struct R_State
   ID3D11DepthStencilState *plain_depth_stencil;
   ////////////////////////////////
   
+  //- nb: on-demand rendering, see r_request_frame()
+  b32                     frame_requested;
+
   //- nb: batching
   R_QuadInstance         *instances;
   u32                     instance_count;
@@ -148,6 +151,10 @@ internal void r_upload_projection(void);
 
 internal void r_begin_frame(Arena *frame_arena);
 internal void r_end_frame(void);
+
+// nb: frames are only drawn when something asks for one. Call this whenever something
+// visible changed; the main loop draws a frame and clears the request.
+internal void r_request_frame(void);
 
 internal void r_render_pass(R_Batch *batches, u32 batch_count, R_QuadInstance *cpu_instances, u32 instance_count);
 internal void r_push_instance(R_QuadInstance instance, R_BatchState state);

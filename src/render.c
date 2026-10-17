@@ -504,6 +504,9 @@ r_begin_frame(Arena *frame_arena)
   r_state->batches           = arena_push(frame_arena, sizeof(R_Batch) * r_state->batch_capacity);
   r_state->batch_count       = 0;
   
+  // TODO(nb): reset the batch draw call count.
+  //draw_call_counter          = 0;
+
   float colors[4] = {0.078f, 0.078f, 0.078f, 1.0f};
   r_state->context->lpVtbl->OMSetRenderTargets(r_state->context, 1, &r_state->framebuffer_rtv, NULL);
   r_state->context->lpVtbl->ClearRenderTargetView(r_state->context, r_state->framebuffer_rtv, colors);
@@ -527,7 +530,14 @@ r_end_frame()
     // If the device was removed for any reason, a new device and swap chain will need to be created
     r_handle_device_lost();
   }
-  draw_call_counter = 0;
+  present_counter  += 1;
+  r_state->frame_requested = 0;
+}
+
+internal void
+r_request_frame(void)
+{
+  r_state->frame_requested = 1;
 }
 
 internal void
@@ -563,7 +573,6 @@ r_render_pass(R_Batch *batches, u32 batch_count, R_QuadInstance *cpu_instances, 
                                             batch->instance_count,
                                             0,             
                                             batch->instance_offset);
-    draw_call_counter += 1;
   }
 }
 

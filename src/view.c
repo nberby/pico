@@ -9,12 +9,14 @@ view_now_qpc(void)
 }
 
 #if THREADING_ENABLED
-internal void
+internal b32
 view_poll_results(void)
 {
+  b32 applied = 0;
   Loader_Result res;
   while(loader_pop_result(&res))
   {
+    applied = 1;
     u32 idx = res.idx;
     View_Image *img = &view_state->images[idx];
 
@@ -80,6 +82,13 @@ view_poll_results(void)
       view_state->anim_start_qpc = view_now_qpc(); // nb: play from the first frame once it shows up
     }
   }
+
+  // nb: a thumbnail or neighbor may be on screen, redraw once for the whole batch
+  if(applied)
+  {
+    r_request_frame();
+  }
+  return applied;
 }
 #endif
 
@@ -130,18 +139,37 @@ view_destroy(void)
   arena_release(view_state->dir_arena);
 }
 
-internal void
-view_draw()
+// nb: the texture view_draw() shows right now, the current GIF frame for animations
+internal R_Handle
+view_current_texture(void)
 {
+  R_Handle texture = {0};
   View_Image *img = view_get_current_image();
   if(img)
   {
-    R_Handle texture = img->texture;
+    texture = img->texture;
     if(img->anim)
     {
       texture = img->anim->frames[view_anim_frame(img->anim, NULL)];
     }
+  }
+  return texture;
+}
 
+internal b32
+view_frame_due(void)
+{
+  R_Handle current = view_current_texture();
+  return current.U64[0] != view_state->last_drawn_texture.U64[0];
+}
+
+internal void
+view_draw(void)
+{
+  R_Handle texture = view_current_texture();
+  view_state->last_drawn_texture = texture;
+  if(view_get_current_image())
+  {
     //- nb: draw the image centered
     r_draw_quad(view_state->current_offset.x, view_state->current_offset.y,
                 view_state->current_size.x, view_state->current_size.y,
@@ -715,4 +743,5 @@ view_pan(Vec2 delta, b32 animate)
     // nb: follow the target exactly, e.g. the image sticks to the cursor while dragging
     view_state->current_offset = vec2_add(view_state->current_offset, delta);
   }
+  r_request_frame();
 }

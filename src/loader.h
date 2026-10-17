@@ -81,6 +81,7 @@ struct Loader_State
   Loader_WorkQueue    work_queue;
   Loader_ResultQueue  result_queue;
   u32                 generation;       // nb: written under the work queue lock
+  HANDLE              result_event;     // nb: auto-reset, signaled whenever a result is pushed
 
   //- nb: main thread only
   u32                 jobs_in_flight;   // nb: pushed, result not popped yet
@@ -95,6 +96,7 @@ internal b32  loader_push_thumb(u32 idx, String8 filename, u32 thumb_size);
 internal b32  loader_pop_result(Loader_Result *out); // nb: 0 when there are no (fresh) results left
 internal void loader_new_generation(void);
 internal b32  loader_is_busy(void);
+internal HANDLE loader_wait_handle(void); // nb: for the main loop to sleep until a result arrives
 
 internal DWORD WINAPI loader_thread_proc(LPVOID param);
 internal b32  loader_push_job(Loader_Job job);

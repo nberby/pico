@@ -17,6 +17,7 @@ loader_init(Arena *arena, ID3D11Device3 *device)
 
   // nb: counts items across both rings
   loader_state->work_queue.semaphore = CreateSemaphore(NULL, 0, LOADER_QUEUE_CAPACITY * 2, NULL);
+  loader_state->result_event = CreateEvent(NULL, FALSE, FALSE, NULL); // nb: auto-reset
 
   for(u32 i = 0; i < LOADER_NUM_THREADS; i += 1)
   {
@@ -42,6 +43,7 @@ loader_destroy(void)
     CloseHandle(loader_state->threads[i]);
   }
   CloseHandle(loader_state->work_queue.semaphore);
+  CloseHandle(loader_state->result_event);
   OutputDebugString("[Info] Killed all threads\n");
 
   // nb: free results nobody popped
@@ -174,6 +176,7 @@ loader_thread_proc(LPVOID param)
     result_queue->items[IndexMask(result_queue->tail, LOADER_QUEUE_CAPACITY)] = result;
     result_queue->tail++;
     LeaveCriticalSection(&result_queue->critical_section);
+    SetEvent(loader_state->result_event); // nb: wake the main thread
   }
 
   SafeRelease(local_wic_factory);
@@ -287,5 +290,11 @@ internal b32
 loader_is_busy(void)
 {
   return loader_state->jobs_in_flight > 0;
+}
+
+internal HANDLE
+loader_wait_handle(void)
+{
+  return loader_state->result_event;
 }
 #endif //THREADING_ENABLED

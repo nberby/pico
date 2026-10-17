@@ -72,6 +72,7 @@ struct View_State
   Vec2               target_size;
   b32                is_animating;
   u64                anim_start_qpc; // nb: when the current image started playing
+  R_Handle           last_drawn_texture; // nb: what is on screen, see view_frame_due()
 };
 
 // TODO(nb): a cleanup function for when loading a different folder than theone the process spawned in
@@ -81,7 +82,9 @@ internal void view_destroy(void);
 internal void view_draw(void);
 internal b32  view_animate(f64 dt); // nb: returns 1 while the view still needs redrawing
 internal void view_reset_image(void);
-internal void view_poll_results(void); // nb: applies everything the loader has finished
+internal b32  view_poll_results(void); // nb: applies everything the loader has finished, 1 if anything was
+internal R_Handle view_current_texture(void);
+internal b32  view_frame_due(void);    // nb: the image on screen is outdated (next GIF frame, image finished loading)
 
 internal void view_load_image(u32 idx);
 internal void view_unload_image(u32 idx);

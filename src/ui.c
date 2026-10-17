@@ -52,6 +52,130 @@ ui_update(f64 dt)
       strip->is_animating   = 0;
     }
   }
+
+  //- nb: request visible thumbnails. Done here rather than while drawing, so loading
+  // continues as results arrive without needing frames in between.
+  {
+    u32 first, last;
+    ui_strip_visible_range(&first, &last);
+    for(u32 idx = first; idx < last; idx += 1)
+    {
+      ui_strip_request_thumb(idx);
+    }
+  }
+
+  // nb: after scrolling, so hover matches what the next frame shows
+  ui_update_hover(dt);
+}
+
+////////////////////////////////
+//~ nb: Mouse and hover
+
+internal void
+ui_mouse_move(iVec2 pos)
+{
+  ui_state->mouse        = pos;
+  ui_state->mouse_inside = 1;
+}
+
+internal void
+ui_mouse_leave(void)
+{
+  ui_state->mouse_inside = 0;
+}
+
+// nb: takes the position rather than using hot_key, since WM_SETCURSOR arrives before
+// the WM_MOUSEMOVE that would update it
+internal b32
+ui_wants_hand_cursor(iVec2 pos)
+{
+  return UI_HOT_KIND(ui_hot_key_at(pos)) == UI_HotKind_StripThumb;
+}
+
+internal u64
+ui_hot_key_at(iVec2 pos)
+{
+  u64 result = 0;
+  u32 thumb_idx = ui_strip_idx_at(pos);
+  if(thumb_idx != (u32)-1)
+  {
+    result = UI_HOT_KEY(UI_HotKind_StripThumb, thumb_idx);
+  }
+  return result;
+}
+
+internal void
+ui_update_hover(f64 dt)
+{
+  //- nb: find the hot element. Re-checked every update, not just on mouse moves, since
+  // things also move under a still cursor (strip scrolling, resizing, folder changes).
+  u64 hot = ui_state->mouse_inside ? ui_hot_key_at(ui_state->mouse) : 0;
+  if(hot != ui_state->hot_key)
+  {
+    ui_state->hot_key = hot;
+    r_request_frame();
+  }
+
+  //- nb: retarget, the hot element eases in, everything else out
+  b32 hot_has_slot = (hot == 0);
+  for(u32 i = 0; i < UI_HOVER_ANIM_COUNT; i += 1)
+  {
+    UI_HoverAnim *anim = &ui_state->hover_anims[i];
+    if(anim->key != 0)
+    {
+      anim->target = (anim->key == hot) ? 1.0f : 0.0f;
+      hot_has_slot |= (anim->key == hot);
+    }
+  }
+  if(!hot_has_slot)
+  {
+    // nb: when the pool is full the element just doesn't animate
+    for(u32 i = 0; i < UI_HOVER_ANIM_COUNT; i += 1)
+    {
+      UI_HoverAnim *anim = &ui_state->hover_anims[i];
+      if(anim->key == 0)
+      {
+        *anim = (UI_HoverAnim){hot, 0.0f, 1.0f};
+        break;
+      }
+    }
+  }
+
+  //- nb: animate
+  f32 blend = 1.0f - expf(-15.0f * (f32)dt);
+  for(u32 i = 0; i < UI_HOVER_ANIM_COUNT; i += 1)
+  {
+    UI_HoverAnim *anim = &ui_state->hover_anims[i];
+    if(anim->key == 0)
+    {
+      continue;
+    }
+    if(anim->t != anim->target)
+    {
+      anim->t += (anim->target - anim->t) * blend;
+      if(fabsf(anim->target - anim->t) < 0.01f)
+      {
+        anim->t = anim->target;
+      }
+    }
+    if(anim->t == 0.0f && anim->target == 0.0f)
+    {
+      anim->key = 0; // nb: faded out, free the slot
+    }
+  }
+}
+
+internal f32
+ui_hover_t(u64 key)
+{
+  for(u32 i = 0; i < UI_HOVER_ANIM_COUNT; i += 1)
+  {
+    if(ui_state->hover_anims[i].key == key)
+    {
+      return ui_state->hover_anims[i].t;
+    }
+  }
+  return 0.0f;
 }
 
 internal void
@@ -75,7 +199,13 @@ ui_draw(void)
 internal b32
 ui_is_animating(void)
 {
-  return ui_state->strip.is_animating;
+  b32 result = ui_state->strip.is_animating;
+  for(u32 i = 0; i < UI_HOVER_ANIM_COUNT; i += 1)
+  {
+    UI_HoverAnim *anim = &ui_state->hover_anims[i];
+    result |= (anim->key != 0 && anim->t != anim->target);
+  }
+  return result;
 }
 
 internal void
@@ -105,7 +235,7 @@ ui_strip_request_thumb(u32 idx)
   {
     return;
   }
-  // nb: if the push fails the queue is full, ui_strip_draw() retries next frame
+  // nb: if the push fails the queue is full, ui_update() retries next time around
   if(loader_push_thumb(idx, img->filename, UI_STRIP_THUMB_SIZE))
   {
     img->thumb_processing = 1;
@@ -113,6 +243,51 @@ ui_strip_request_thumb(u32 idx)
 #else
   UNREFERENCED_PARAMETER(idx); // TODO(nb): thumbnails are only loaded with threading enabled
 #endif
+}
+
+//- nb: layout, shared by drawing and hit testing so hover matches what is on screen
+
+internal void
+ui_strip_visible_range(u32 *out_first, u32 *out_last)
+{
+  f32 scroll = ui_state->strip.current_scroll;
+  u32 first  = (u32)(Max(scroll - UI_STRIP_THUMB_PAD, 0.0f) / UI_STRIP_THUMB_CELL);
+  u32 last   = (u32)((scroll + (f32)r_state->width) / UI_STRIP_THUMB_CELL) + 1;
+  *out_first = Min(first, view_state->image_count);
+  *out_last  = Min(last,  view_state->image_count);
+}
+
+internal f32
+ui_strip_cell_x(u32 idx)
+{
+  return floorf(UI_STRIP_THUMB_PAD + (f32)(idx * UI_STRIP_THUMB_CELL) - ui_state->strip.current_scroll);
+}
+
+internal f32
+ui_strip_cell_y(void)
+{
+  return (f32)r_state->height - UI_STRIP_HEIGHT + UI_STRIP_THUMB_PAD;
+}
+
+internal u32
+ui_strip_idx_at(iVec2 pos)
+{
+  u32 first, last;
+  ui_strip_visible_range(&first, &last);
+  f32 cell_y = ui_strip_cell_y();
+  if((f32)pos.y < cell_y || (f32)pos.y >= cell_y + UI_STRIP_THUMB_SIZE)
+  {
+    return (u32)-1;
+  }
+  for(u32 idx = first; idx < last; idx += 1)
+  {
+    f32 cell_x = ui_strip_cell_x(idx);
+    if((f32)pos.x >= cell_x && (f32)pos.x < cell_x + UI_STRIP_THUMB_SIZE)
+    {
+      return idx;
+    }
+  }
+  return (u32)-1;
 }
 
 internal void
@@ -124,22 +299,25 @@ ui_strip_draw(void)
   }
 
   f32 strip_y = (f32)r_state->height - UI_STRIP_HEIGHT;
-  f32 cell_y  = strip_y + UI_STRIP_THUMB_PAD;
-  f32 scroll  = ui_state->strip.current_scroll;
+  f32 cell_y  = ui_strip_cell_y();
+  u32 first, last;
+  ui_strip_visible_range(&first, &last);
 
-  // nb: visible range [first, last)
-  u32 first = (u32)(Max(scroll - UI_STRIP_THUMB_PAD, 0.0f) / UI_STRIP_THUMB_CELL);
-  u32 last  = (u32)((scroll + (f32)r_state->width) / UI_STRIP_THUMB_CELL) + 1;
-  last = Min(last, view_state->image_count);
-
-  //- nb: background, selection outline and placeholders. Drawn in one pass so they share a batch.
+  //- nb: background, outlines and placeholders. Drawn in one pass so they share a batch.
   r_draw_rect(0, strip_y, (f32)r_state->width, UI_STRIP_HEIGHT, 0.0f, 0xf0141414);
   for(u32 idx = first; idx < last; idx += 1)
   {
-    f32 cell_x = floorf(UI_STRIP_THUMB_PAD + (f32)(idx * UI_STRIP_THUMB_CELL) - scroll);
+    f32 cell_x = ui_strip_cell_x(idx);
+    f32 hover  = ui_hover_t(UI_HOT_KEY(UI_HotKind_StripThumb, idx));
     if(idx == view_state->image_idx)
     {
       r_draw_rect(cell_x - 2, cell_y - 2, UI_STRIP_THUMB_SIZE + 4, UI_STRIP_THUMB_SIZE + 4, 0.0f, 0xffffffff);
+    }
+    else if(hover > 0.0f)
+    {
+      // nb: faint outline fading in on hover
+      u32 alpha = (u32)(hover * 0x60);
+      r_draw_rect(cell_x - 2, cell_y - 2, UI_STRIP_THUMB_SIZE + 4, UI_STRIP_THUMB_SIZE + 4, 0.0f, (alpha << 24) | 0x00ffffff);
     }
     r_draw_rect(cell_x, cell_y, UI_STRIP_THUMB_SIZE, UI_STRIP_THUMB_SIZE, 0.0f, 0xff2a2a2a);
   }
@@ -150,13 +328,20 @@ ui_strip_draw(void)
     View_Image *img = &view_state->images[idx];
     if(!img->thumb_loaded)
     {
-      ui_strip_request_thumb(idx);
       continue;
     }
-    f32 cell_x = floorf(UI_STRIP_THUMB_PAD + (f32)(idx * UI_STRIP_THUMB_CELL) - scroll);
+    f32 cell_x = ui_strip_cell_x(idx);
     f32 x = cell_x + floorf((UI_STRIP_THUMB_SIZE - img->thumb_size.x) * 0.5f);
     f32 y = cell_y + floorf((UI_STRIP_THUMB_SIZE - img->thumb_size.y) * 0.5f);
-    u32 color = (idx == view_state->image_idx) ? 0xffffffff : 0xffa0a0a0; // nb: dim the others
+
+    // nb: dim everything but the current image, hovering brightens
+    u32 color = 0xffffffff;
+    if(idx != view_state->image_idx)
+    {
+      f32 hover = ui_hover_t(UI_HOT_KEY(UI_HotKind_StripThumb, idx));
+      u32 v = (u32)(0xa0 + (0xff - 0xa0) * hover);
+      color = 0xff000000 | (v << 16) | (v << 8) | v;
+    }
     r_draw_quad(x, y, img->thumb_size.x, img->thumb_size.y, 0, 0, 65535, 65535, color, img->thumb);
   }
 }
@@ -180,16 +365,9 @@ ui_strip_scroll(i16 delta)
 internal void
 ui_strip_click(iVec2 pos)
 {
-  f32 x = (f32)pos.x + ui_state->strip.current_scroll - UI_STRIP_THUMB_PAD;
-  if(x < 0.0f)
-  {
-    return;
-  }
-  u32 idx = (u32)(x / UI_STRIP_THUMB_CELL);
-
-  // nb: ignore clicks in the gap between thumbnails
-  b32 on_thumb = x - (f32)(idx * UI_STRIP_THUMB_CELL) < UI_STRIP_THUMB_SIZE;
-  if(on_thumb && idx < view_state->image_count && idx != view_state->image_idx)
+  // nb: clicks between thumbnails hit nothing
+  u32 idx = ui_strip_idx_at(pos);
+  if(idx != (u32)-1 && idx != view_state->image_idx)
   {
     view_set_image(idx);
   }
@@ -384,7 +562,10 @@ ui_draw_debug(void)
     f_draw_string_fallback(arena, (String8){buff, len}, 700, 120, 0xffffffff);
     len = sprintf_s(buff, 64, "draw calls: %llu", draw_call_counter);
     f_draw_string_fallback(arena, (String8){buff, len}, 700, 140, 0xffffffff);
-    len = sprintf_s(buff, 64, "scratch used: %llu (%.1f MB)",scratch_used, (f32)scratch_used/1024/1024);
+    // nb: +1, this frame is about to be presented
+    len = sprintf_s(buff, 64, "presents: %llu", present_counter + 1);
+    f_draw_string_fallback(arena, (String8){buff, len}, 700, 20, 0xffffffff);
+    len = sprintf_s(buff, 64, "total scratch used: %llu (%.1f MB)",scratch_used, (f32)scratch_used/1024/1024);
     f_draw_string_fallback(arena, (String8){buff, len}, 700, 160, 0xffffffff);
   }
 }

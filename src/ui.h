@@ -31,6 +31,29 @@
 #define UI_INFO_LABEL_COLOR    0xff9a9a9a
 #define UI_INFO_VALUE_COLOR    0xffffffff
 
+//- nb: hover
+// The element under the cursor is "hot". Each hot element gets a value t that eases
+// towards 1 while hovered and back to 0 after, for hover effects. Only the hot element
+// and the ones still fading out need a slot.
+#define UI_HOVER_ANIM_COUNT 16
+
+typedef enum UI_HotKind
+{
+  UI_HotKind_None,
+  UI_HotKind_StripThumb,
+} UI_HotKind;
+
+#define UI_HOT_KEY(kind, idx) (((u64)(kind) << 32) | (u32)(idx)) // nb: 0 means nothing
+#define UI_HOT_KIND(key)      ((UI_HotKind)((key) >> 32))
+
+typedef struct UI_HoverAnim UI_HoverAnim;
+struct UI_HoverAnim
+{
+  u64 key; // nb: 0 = free slot
+  f32 t;
+  f32 target;
+};
+
 typedef struct UI_InfoRow UI_InfoRow;
 struct UI_InfoRow
 {
@@ -69,6 +92,12 @@ struct UI_State
 
   UI_Strip        strip;
 
+  //- nb: mouse and hover
+  iVec2           mouse;        // nb: client coordinates
+  b32             mouse_inside;
+  u64             hot_key;
+  UI_HoverAnim    hover_anims[UI_HOVER_ANIM_COUNT];
+
   //- nb: debug overlay
   UI_DebugStats   debug_stats;
   F_FontInstance *debug_font_small;
@@ -77,14 +106,27 @@ struct UI_State
 };
 
 internal void ui_init(Arena *arena);
-internal void ui_update(f64 dt);  // nb: before drawing, follows the view and animates
+internal void ui_update(f64 dt);  // nb: every loop iteration, follows the view, tracks hover and animates. Requests frames when needed.
 internal void ui_draw(void);
 internal b32  ui_is_animating(void);
 internal void ui_set_debug_stats(f64 frame_time, f64 fps, Arena *frame_arena);
 
 ////////////////////////////////
+//~ nb: Mouse and hover
+internal void ui_mouse_move(iVec2 pos); // nb: only stores the position, ui_update() reacts to it
+internal void ui_mouse_leave(void);
+internal b32  ui_wants_hand_cursor(iVec2 pos);
+internal u64  ui_hot_key_at(iVec2 pos);
+internal void ui_update_hover(f64 dt);
+internal f32  ui_hover_t(u64 key);
+
+////////////////////////////////
 //~ nb: Thumbnail strip
 internal void ui_strip_draw(void);
+internal void ui_strip_visible_range(u32 *out_first, u32 *out_last); // nb: [first, last)
+internal f32  ui_strip_cell_x(u32 idx);
+internal f32  ui_strip_cell_y(void);
+internal u32  ui_strip_idx_at(iVec2 pos); // nb: thumbnail under pos, (u32)-1 if none
 internal b32  ui_strip_contains(iVec2 pos);
 internal void ui_strip_scroll(i16 delta);
 internal void ui_strip_click(iVec2 pos);

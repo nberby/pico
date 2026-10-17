@@ -1,9 +1,8 @@
 #define WIN32_LEAN_AND_MEAN
 
-/* TODO(nb): 
+/* TODO(nb):
 
 2. Fallback font
-3. MsgWaitForMultipleObjects
 
 */
 
@@ -24,7 +23,8 @@
 
 
 global u64 glyph_counter = 0;
-global u64 draw_call_counter = 0;
+global u64 draw_call_counter = 0; // nb: draw calls per frame, batching
+global u64 present_counter = 0; // nb: total frames presented, to check on-demand rendering
 
 
 ////////////////////////////////
@@ -96,17 +96,6 @@ app_is_animating(void)
   return view_state->is_animating || ui_is_animating();
 }
 
-// nb: workers still have jobs whose results need to be shown
-internal b32
-app_is_loading(void)
-{
-#if THREADING_ENABLED
-  return loader_is_busy();
-#else
-  return 0;
-#endif
-}
-
 // nb: resize the swapchain, and re-fit the image and strip to the new window size
 internal void
 window_size_changed(u32 width, u32 height)
@@ -128,10 +117,31 @@ LRESULT CALLBACK WndProc(HWND hwnd,
   static u8 in_sizemove = 0;
   static u8 minimized = 0;
   static u8 in_suspend = 0;
-  
+  static b32 tracking_mouse_leave = 0;
+
+  //- nb: these (may) change what is on screen, so draw one frame. Mouse moves don't: they
+  // only update the hover state, and ui_update() decides whether that needs a frame.
   switch(message)
   {
-    
+    case WM_PAINT:
+    case WM_KEYDOWN:
+    case WM_LBUTTONDOWN:
+    case WM_LBUTTONUP:
+    case WM_MOUSEWHEEL:
+    case WM_SIZE:
+    case WM_EXITSIZEMOVE:
+    {
+      if(r_state)
+      {
+        r_request_frame();
+      }
+    }
+    break;
+  }
+
+  switch(message)
+  {
+
     //- nb: paint
     case WM_PAINT:
     {
@@ -294,24 +304,53 @@ LRESULT CALLBACK WndProc(HWND hwnd,
     //- nb: mouse move
     case WM_MOUSEMOVE:
     {
+      iVec2 current_pos =
+      {
+        GET_X_LPARAM(lParam),
+        GET_Y_LPARAM(lParam)
+      };
+      ui_mouse_move(current_pos);
+
+      // nb: ask for a WM_MOUSELEAVE, so hover clears when the cursor leaves the window
+      if(!tracking_mouse_leave)
+      {
+        TRACKMOUSEEVENT tme = {sizeof(tme), TME_LEAVE, hwnd, 0};
+        tracking_mouse_leave = TrackMouseEvent(&tme);
+      }
+
       if (is_panning)
       {
-        iVec2 current_pos =
-        {
-          GET_X_LPARAM(lParam),
-          GET_Y_LPARAM(lParam)
-        };
-        
         Vec2 delta =
         {
           (f32)(current_pos.x - pan_pos.x),
           (f32)(current_pos.y - pan_pos.y)
         };
-        view_pan(delta, 0);
+        view_pan(delta, 0); // nb: requests a frame
         pan_pos = current_pos;
       }
     }
     break;
+
+    case WM_MOUSELEAVE:
+    {
+      tracking_mouse_leave = 0;
+      ui_mouse_leave();
+    }
+    break;
+
+    case WM_SETCURSOR:
+    {
+      if(LOWORD(lParam) == HTCLIENT)
+      {
+        POINT mouse_pt;
+        GetCursorPos(&mouse_pt);
+        ScreenToClient(hwnd, &mouse_pt);
+        b32 hand = ui_wants_hand_cursor((iVec2){mouse_pt.x, mouse_pt.y});
+        SetCursor(LoadCursor(NULL, hand ? IDC_HAND : IDC_ARROW));
+        return TRUE;
+      }
+      return DefWindowProc(hwnd, message, wParam, lParam);
+    }
     
     //- nb: resize
     case WM_SIZE:
@@ -513,39 +552,46 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       
       QueryPerformanceCounter(&p_frame_start);
       ////////////////////////////////
-      arena_clear(frame_arena);
-      r_begin_frame(frame_arena);
-      f_frame();
+      //- nb: update. Cheap CPU work that runs every time around, and requests a frame
+      // (r_request_frame()) only when something visible changed.
+      // nb: an animation that settles this update still needs its last frame drawn
+      b32 was_animating = app_is_animating();
 #if THREADING_ENABLED
-      // nb: poll before drawing so finished loads show this frame, and so
-      // ui_draw() can queue more thumbnails as soon as slots free up
+      // nb: apply finished loads, before ui_update() so it can queue more thumbnails
+      // as soon as slots free up
       view_poll_results();
 #endif
       view_animate(p_delta);
       ui_update(p_delta);
-      view_draw();
-      ui_set_debug_stats(p_delta, current_fps, frame_arena);
-      ui_draw();
-      
-      scratch_used = 0;
-      ////////////////////////////////
-      r_end_frame();
-      ////////////////////////////////
-      
-      //- nb: calculate frame time
-      // nb: keep rendering while loads are in flight so results show up without input
-      if(!app_is_animating() && !app_is_loading())
+      if(view_frame_due())
       {
-        // nb: a playing GIF wakes us for its next frame, otherwise wait for input
-        u32 wait_ms = view_ms_until_redraw();
-        if(wait_ms == INFINITE)
-        {
-          WaitMessage();
-        }
-        else
-        {
-          MsgWaitForMultipleObjects(0, NULL, FALSE, wait_ms, QS_ALLINPUT);
-        }
+        r_request_frame();
+      }
+
+      //- nb: draw, only when needed
+      if(r_state->frame_requested || was_animating || app_is_animating())
+      {
+        arena_clear(frame_arena);
+        r_begin_frame(frame_arena);
+        f_frame();
+        view_draw();
+        ui_set_debug_stats(p_delta, current_fps, frame_arena);
+        ui_draw();
+        scratch_used = 0;
+        r_end_frame();
+      }
+      ////////////////////////////////
+
+      //- nb: sleep until there is something to do: input, a finished load, or the next GIF frame
+      if(!app_is_animating())
+      {
+        u32 wait_ms = view_ms_until_redraw(); // nb: INFINITE without a playing GIF
+#if THREADING_ENABLED
+        HANDLE loader_event = loader_wait_handle();
+        MsgWaitForMultipleObjects(1, &loader_event, FALSE, wait_ms, QS_ALLINPUT);
+#else
+        MsgWaitForMultipleObjects(0, NULL, FALSE, wait_ms, QS_ALLINPUT);
+#endif
         QueryPerformanceCounter(&p_frame_start);
         fps_frame_count   = 0;
         fps_counter_timer = 0.0;
