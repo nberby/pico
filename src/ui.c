@@ -504,7 +504,7 @@ ui_draw_debug(void)
 
   //- nb: draw strings of images in folder
   {
-    u32 ih = 140;
+    u32 ih = 200; // nb: below the stats column on the right
     for(u32 idx = 0; idx < view_state->image_count; idx++)
     {
       View_Image img = view_state->images[idx];
@@ -516,7 +516,7 @@ ui_draw_debug(void)
       }
       ih+=20;
     }
-    f_draw_string_fallback(arena, String("CURRENT"), 160, (f32)view_state->image_idx * 20 + 140, 0xff2f5fff);
+    f_draw_string_fallback(arena, String("CURRENT"), 160, (f32)view_state->image_idx * 20 + 200, 0xff2f5fff);
   }
 
   //- nb: draw font atlases
@@ -560,7 +560,7 @@ ui_draw_debug(void)
     f_draw_string_fallback(arena, (String8){buff, len}, 700, 100, 0xffffffff);
     len = sprintf_s(buff, 64, "instances: %u", r_state->instance_count);
     f_draw_string_fallback(arena, (String8){buff, len}, 700, 120, 0xffffffff);
-    len = sprintf_s(buff, 64, "draw calls: %llu", draw_call_counter);
+    len = sprintf_s(buff, 64, "draw calls: %llu (last frame)", draw_calls_last_frame);
     f_draw_string_fallback(arena, (String8){buff, len}, 700, 140, 0xffffffff);
     // nb: +1, this frame is about to be presented
     len = sprintf_s(buff, 64, "presents: %llu", present_counter + 1);

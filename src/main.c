@@ -23,7 +23,8 @@
 
 
 global u64 glyph_counter = 0;
-global u64 draw_call_counter = 0; // nb: draw calls per frame, batching
+global u64 draw_call_counter = 0;    // nb: DrawInstanced calls in the frame being built, reset every frame
+global u64 draw_calls_last_frame = 0; // nb: draw_call_counter of the last presented frame, for display
 global u64 present_counter = 0; // nb: total frames presented, to check on-demand rendering
 
 

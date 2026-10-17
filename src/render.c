@@ -503,9 +503,6 @@ r_begin_frame(Arena *frame_arena)
   r_state->batch_capacity    = 256;
   r_state->batches           = arena_push(frame_arena, sizeof(R_Batch) * r_state->batch_capacity);
   r_state->batch_count       = 0;
-  
-  // TODO(nb): reset the batch draw call count.
-  //draw_call_counter          = 0;
 
   float colors[4] = {0.078f, 0.078f, 0.078f, 1.0f};
   r_state->context->lpVtbl->OMSetRenderTargets(r_state->context, 1, &r_state->framebuffer_rtv, NULL);
@@ -532,6 +529,11 @@ r_end_frame()
   }
   present_counter  += 1;
   r_state->frame_requested = 0;
+
+  // nb: the draws all happen in this function, after the frame's UI was built, so the
+  // debug overlay shows the previous frame's count
+  draw_calls_last_frame = draw_call_counter;
+  draw_call_counter     = 0;
 }
 
 internal void
@@ -573,6 +575,9 @@ r_render_pass(R_Batch *batches, u32 batch_count, R_QuadInstance *cpu_instances, 
                                             batch->instance_count,
                                             0,             
                                             batch->instance_offset);
+    // nb: counted here rather than read from batch_count, which a mid-frame flush in
+    // r_push_instance() resets
+    draw_call_counter += 1;
   }
 }
 
