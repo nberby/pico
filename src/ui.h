@@ -37,8 +37,8 @@ struct UI_State
 };
 
 internal void ui_init(Arena *arena);
-internal void ui_draw();
-internal void ui_draw_info();
+internal void ui_draw(void);
+internal void ui_draw_info(void);
 
 ////////////////////////////////
 //~ nb: Helpers

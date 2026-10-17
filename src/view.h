@@ -126,11 +126,11 @@ struct View_ThreadContext
   ID3D11Device3         *device;
 };
 
-void view_init_threads();
-void view_destroy_threads();
-DWORD WINAPI view_thread_proc(LPVOID *param);
-b32 view_push_work(View_ThreadWorkQueue *queue, u32 idx, String8 filename, b32 is_thumb, b32 should_kill);
-void view_poll_result(View_ThreadResultQueue *queue);
+internal void view_init_threads(Arena *arena);
+internal void view_destroy_threads(void);
+internal DWORD WINAPI view_thread_proc(LPVOID param);
+internal b32  view_push_work(View_ThreadWorkQueue *queue, u32 idx, String8 filename, b32 is_thumb, b32 should_kill);
+internal void view_poll_result(View_ThreadResultQueue *queue);
 internal View_AnimFrames *view_load_gif(Arena *arena, IWICImagingFactory *factory, ID3D11Device3 *device, String8 filename, u32 *out_width, u32 *out_height);
 internal void view_anim_frames_free(View_AnimFrames *frames);
 #endif //THREADING_ENABLED
@@ -162,7 +162,6 @@ struct View_State
   String8             current_dir;
   
   //- nb: scene context
-  //String8List        file_list;
   View_Image         *images;
   u32                 image_count;
   u32                 image_idx;
@@ -194,11 +193,10 @@ struct View_State
 // TODO(nb): a cleanup function for when loading a different folder than theone the process spawned in
 
 internal void view_init(Arena *arena);
-internal void view_destroy();
-internal void view_draw();
-internal b32  view_animate();
-internal void view_reset_image();
-internal void view_reset_dir();
+internal void view_destroy(void);
+internal void view_draw(void);
+internal b32  view_animate(f64 dt); // nb: returns 1 while the view still needs redrawing
+internal void view_reset_image(void);
 
 // nb: max_dim > 0 scales the image down to fit a max_dim x max_dim box while decoding
 internal void *view_load_file(Arena *arena, IWICImagingFactory *factory, String8 filename, u32 max_dim, u32 *out_width, u32 *out_height);
@@ -209,32 +207,30 @@ internal void view_release_image_textures(View_Image *img);
 
 //- nb: animation playback
 internal u32  view_anim_frame(View_Anim *anim, u32 *out_ms_until_next);
-internal u32  view_ms_until_redraw(); // nb: INFINITE if nothing is playing
+internal u32  view_ms_until_redraw(void); // nb: INFINITE if nothing is playing
 internal void view_unload_image(u32 idx);
-internal String8 view_strip_to_directory(String8 str);
 internal void view_parse_argv(Arena *arena, String8 str);
 internal void view_get_images_in_directory(Arena *arena, String8 path);
 internal b32  view_get_idx_from_filename(String8 filename, u32 *idx);
 
-// nb: sets the active image 
+// nb: sets the active image
 internal void view_set_image(u32 idx);
-internal iVec2 view_get_image_size(View_Image *image);
-internal View_Image *view_get_current_image();
+internal View_Image *view_get_current_image(void);
 
-internal void view_image_next();
-internal void view_image_previous();
+internal void view_image_next(void);
+internal void view_image_previous(void);
 
 // TODO(nb): better interface for these
 internal void view_zoom(i16 delta, iVec2 anchor);
 internal void view_pan(Vec2 vel);
 
 //- nb: thumbnail strip
-internal f32  view_strip_max_scroll();
-internal void view_strip_draw();
+internal f32  view_strip_max_scroll(void);
+internal void view_strip_draw(void);
 internal b32  view_strip_contains(iVec2 pos);
 internal void view_strip_scroll(i16 delta);
 internal void view_strip_click(iVec2 pos);
-internal void view_strip_center_on_current();
+internal void view_strip_center_on_current(void);
 
 global View_State *view_state = 0;
 

@@ -1,12 +1,8 @@
 #include "render.h"
-//#include <d3dcompiler.h>
 #include <strsafe.h>
 
 #pragma comment(lib, "d3d11")
 #pragma comment(lib, "dxguid")
-//#pragma comment(lib, "d3dcompiler")
-
-////////////////////////////////
 
 ////////////////////////////////
 //~ nb: Input layout elements
@@ -27,12 +23,7 @@ global D3D11_INPUT_ELEMENT_DESC r_d3d11_ilay_elements[] =
 
 ////////////////////////////////
 //~ nb: Shader
-// TODO(nb): remove this later?
-#if 0
-#include "shader/shader_main_inc.h"
-#else
 #include "shader/shader_rounded_inc.h"
-#endif
 ////////////////////////////////
 //~ nb: Renderer functions
 internal void 
@@ -72,9 +63,7 @@ r_destroy()
   
   //- nb: white texture
   SafeRelease(r_tex2d_white.view);
-  SafeRelease(r_tex2d_error.view);
   SafeRelease(r_tex2d_white.texture);
-  SafeRelease(r_tex2d_error.texture);
   
   //- nb: shader frees
   SafeRelease(r_state->constant_buffers[0]);
@@ -88,7 +77,6 @@ r_destroy()
   
   //- nb: depth/stencil states
   SafeRelease(r_state->plain_depth_stencil);
-  SafeRelease(r_state->noop_depth_stencil);
   
   //- nb: samplers
   SafeRelease(r_state->mip_sampler);
@@ -96,7 +84,6 @@ r_destroy()
   SafeRelease(r_state->point_sampler);
   
   //- nb: blend states
-  SafeRelease(r_state->no_blend_state);
   SafeRelease(r_state->main_blend_state);
   
   SafeRelease(r_state->main_rasterizer);
@@ -145,18 +132,6 @@ r_create_device_resources()
       info->lpVtbl->Release(info);
     }
   }
-#if 0
-  {
-    IDXGIInfoQueue *info = 0;
-    hr = r_state->base_device->lpVtbl->QueryInterface(r_state->base_device, &IID_IDXGIInfoQueue, (void **)(&info));
-    if(SUCCEEDED(hr))
-    {
-      IDXGIInfoQueue_SetBreakOnSeverity(info, DXGI_DEBUG_ALL, DXGI_INFO_QUEUE_MESSAGE_SEVERITY_CORRUPTION, TRUE);
-      IDXGIInfoQueue_SetBreakOnSeverity(info, DXGI_DEBUG_ALL, DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, TRUE);
-      info->lpVtbl->Release(info);
-    }
-  }
-#endif
 #endif
   
   // nb: get main device
@@ -201,15 +176,6 @@ r_create_device_resources()
     r_state->device->lpVtbl->CreateBlendState(r_state->device, &desc, &r_state->main_blend_state);
   };
   
-  // nb: create empty blend state
-  {
-    D3D11_BLEND_DESC desc = {0};
-    {
-      desc.RenderTarget[0].BlendEnable = 0;
-    }
-    r_state->device->lpVtbl->CreateBlendState(r_state->device, &desc, &r_state->no_blend_state);
-  }
-  
   // nb: create nearest-neighbor sampler
   {
     D3D11_SAMPLER_DESC desc = {0};
@@ -249,17 +215,6 @@ r_create_device_resources()
       desc.MaxLOD         = D3D11_FLOAT32_MAX;
     }
     r_state->device->lpVtbl->CreateSamplerState(r_state->device, &desc, &r_state->mip_sampler);
-  }
-  
-  // nb: create noop depth/stencil state
-  {
-    D3D11_DEPTH_STENCIL_DESC desc = {0};
-    {
-      desc.DepthEnable    = FALSE;
-      desc.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
-      desc.DepthFunc      = D3D11_COMPARISON_LESS;
-    }
-    r_state->device->lpVtbl->CreateDepthStencilState(r_state->device, &desc, &r_state->noop_depth_stencil);
   }
   
   // nb: create plain depth/stencil state
@@ -352,26 +307,6 @@ r_create_device_resources()
     D3D11_SUBRESOURCE_DATA data = {vertices};
     r_state->device->lpVtbl->CreateBuffer(r_state->device, &desc, &data, &r_state->vertex_buffer);
   }
-  
-  /*
-    // nb: build index buffer
-    {
-      uint32_t indices[] =
-      {
-        0, 1, 2,
-        2, 3, 0
-      };
-      D3D11_BUFFER_DESC desc = {0};
-      {
-        desc.ByteWidth = sizeof(indices);
-        desc.Usage = D3D11_USAGE_IMMUTABLE;
-        desc.BindFlags = D3D11_BIND_INDEX_BUFFER;
-      }
-      D3D11_SUBRESOURCE_DATA data= {indices};
-      r_state->device->lpVtbl->CreateBuffer(r_state->device, &desc, &data, &r_state->index_buffer);
-    }
-    */
-  
   // nb: 1x1 white texture for solid rects
   {
     u32 white = 0xffffffff;
@@ -476,18 +411,15 @@ r_create_window_size_dependent_resources()
   r_state->viewport = (D3D11_VIEWPORT){0.0f, 0.0f, (float)r_state->width, (float)r_state->height, 0.0f, 1.0f};
   
   
-  ////////////////////////////////
-  //- nb: Matrix updates
+  //- nb: pixel coordinates, (0,0) top left
   r_state->projection = mat4_orthographics_off_center_lh(0.0f,
                                                          (float)r_state->width,
                                                          (float)r_state->height,
                                                          0.0f,
                                                          0.0f,
                                                          1.0f);
-  r_set_transform(0, 0, 1, 1);
-  ////////////////////////////////
-  
-  
+  r_upload_projection();
+
   //- nb: render pipeline
   r_state->context->lpVtbl->RSSetViewports(r_state->context, 1, &r_state->viewport);
   D3D11_RECT rect = {0, 0, (LONG)r_state->width, (LONG)r_state->height};
@@ -496,7 +428,6 @@ r_create_window_size_dependent_resources()
   r_state->context->lpVtbl->OMSetDepthStencilState(r_state->context, r_state->plain_depth_stencil, 1);
   r_state->context->lpVtbl->RSSetState(r_state->context, (ID3D11RasterizerState*)r_state->main_rasterizer);
   
-  //r_state->context->lpVtbl->IASetIndexBuffer(r_state->context, r_state->index_buffer, DXGI_FORMAT_R32_UINT, 0);
   r_state->context->lpVtbl->IASetPrimitiveTopology(r_state->context, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
   
   //- nb: set buffers
@@ -596,24 +527,6 @@ r_end_frame()
     // If the device was removed for any reason, a new device and swap chain will need to be created
     r_handle_device_lost();
   }
-  
-  
-#if 0  
-  // TODO(nb): flush and release buffers created during the frame
-  for(R_FlushBuffer *node = r_state->first_buffer_to_flush;
-      node != 0;
-      node = node->next)
-  {
-    if (node->buffer)
-    {
-      node->buffer->lpVtbl->Release(node->buffer);
-    }
-  }
-  
-  r_state->first_buffer_to_flush = 0;
-  r_state->last_buffer_to_flush  = 0;
-  arena_clear(r_d3d11_state->buffer_flush_arena);
-#endif
   draw_call_counter = 0;
 }
 
@@ -761,39 +674,16 @@ r_set_sampler(R_SamplerKind kind)
   r_state->context->lpVtbl->PSSetSamplers(r_state->context, 0, 1, &samplers[kind]);
 }
 
+// nb: positions are in pixels, everything else (zoom, pan) is baked into the instances
 internal void
-r_set_transform(f32 x, f32 y, f32 scale_x, f32 scale_y)
+r_upload_projection(void)
 {
-  r_state->translation = mat4_translation(x, y, 0.0f);
-  r_state->scale = mat4_scaling(scale_x, scale_y, 1.0f);
-  r_state->world = mat4_mul(r_state->scale, r_state->translation);
-  r_state->final_transform = mat4_mul(r_state->world, r_state->projection);
-  
-  
-  //- nb: Constant Transform Buffer
-  {
-    
-    R_TransformCB transform = {r_state->final_transform};
-    
-#if 1    
-    D3D11_MAPPED_SUBRESOURCE mapped;
-    {
-      r_state->context->lpVtbl->Map(r_state->context, (ID3D11Resource*)r_state->constant_buffers[0], 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
-      CopyMemory(mapped.pData, &transform, sizeof(R_TransformCB));
-      r_state->context->lpVtbl->Unmap(r_state->context, (ID3D11Resource*)r_state->constant_buffers[0], 0);
-    }
-#endif
-    
-    // NOTE(nb): might UpdateSubresource be valid as well?
-#if 0    
-    r_state->context->lpVtbl->UpdateSubresource(r_state->context, 
-                                                (ID3D11Resource*)r_state->constant_buffers[0], 
-                                                0, NULL, &transform, 0, 0);
-#endif
-    
-    r_state->context->lpVtbl->VSSetConstantBuffers(r_state->context, 0, 1, &r_state->constant_buffers[0]);
-  }
-  
+  R_TransformCB transform = {r_state->projection};
+  D3D11_MAPPED_SUBRESOURCE mapped;
+  r_state->context->lpVtbl->Map(r_state->context, (ID3D11Resource*)r_state->constant_buffers[0], 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
+  CopyMemory(mapped.pData, &transform, sizeof(R_TransformCB));
+  r_state->context->lpVtbl->Unmap(r_state->context, (ID3D11Resource*)r_state->constant_buffers[0], 0);
+  r_state->context->lpVtbl->VSSetConstantBuffers(r_state->context, 0, 1, &r_state->constant_buffers[0]);
 }
 
 internal R_Tex2D *
@@ -834,33 +724,6 @@ r_get_first_free_tex2d()
   texture->generation += 1;
   return texture;
 }
-
-#if 0
-internal ID3D11Buffer *
-r_get_instance_scratch_buffer(u64 size)
-{
-  ID3D11Buffer *buffer = r_state->instance_buffer_64kb;
-  if(size > Kilobytes(64))
-  {
-    // nb create new MB-aligned buffer
-    u64 buffer_size = size;
-    buffer_size += Megabytes(1) - 1;
-    buffer_size -= buffer_size % Megabytes(1);
-    {
-      D3D11_BUFFER_DESC desc = {0};
-      {
-        desc.ByteWidth      = (u32)buffer_size;
-        desc.Usage          = D3D11_USAGE_DYNAMIC;
-        desc.BindFlags      = D3D11_BIND_VERTEX_BUFFER;
-        desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-      }
-      r_state->device->lpVtbl->CreateBuffer(r_state->device, &desc, 0, &buffer);
-    }
-    // TODO(nb): add to free-list and free every frame
-  }
-  return buffer;
-}
-#endif
 
 internal void
 r_create_gpu_texture(ID3D11Device3 *device,
@@ -999,10 +862,10 @@ r_create_gpu_texture_mipped(ID3D11Device3 *device, Arena *arena,
 }
 
 internal R_Handle
-r_tex2d_alloc(Arena *arena, u32 width, u32 height, u8 *data)
+r_tex2d_alloc(u32 width, u32 height, u8 *data)
 {
   // TODO(nb): will crash if sizeof(data) is not w*4
-  R_Tex2D *texture = r_get_first_free_tex2d(arena);
+  R_Tex2D *texture = r_get_first_free_tex2d();
   r_create_gpu_texture(r_state->device, width, height, data, &texture->texture, &texture->view);
   
   // TODO(nb): add more info: format, resource kind etc

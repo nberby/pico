@@ -31,7 +31,7 @@
 // ISIZE                    0   xy          3     NONE   float   xy  
 // IUV_RECT                 0   xyzw        4     NONE   float   xyzw
 // ICOL                     0   xyzw        5     NONE   float   xyzw
-// IRADIUS                  0   xyzw        6     NONE   float   xyzw
+// IRADIUS                  0   x           6     NONE   float   x   
 //
 //
 // Output signature:
@@ -43,7 +43,7 @@
 // TEXCOORD                 1     zw        1     NONE   float     zw
 // COLOR                    0   xyzw        2     NONE   float   xyzw
 // RECT_SIZE                0   xy          3     NONE   float   xy  
-// RADIUS                   0   xyzw        4     NONE   float   xyzw
+// RADIUS                   0     z         3     NONE   float     z 
 //
 vs_5_0
 dcl_globalFlags refactoringAllowed
@@ -54,13 +54,13 @@ dcl_input v2.xy
 dcl_input v3.xy
 dcl_input v4.xyzw
 dcl_input v5.xyzw
-dcl_input v6.xyzw
+dcl_input v6.x
 dcl_output_siv o0.xyzw, position
 dcl_output o1.xy
 dcl_output o1.zw
 dcl_output o2.xyzw
 dcl_output o3.xy
-dcl_output o4.xyzw
+dcl_output o3.z
 dcl_temps 2
 mad r0.xy, v0.xyxx, v3.xyxx, v2.xyxx
 mul r1.xyzw, r0.yyyy, cb0[1].xyzw
@@ -72,17 +72,17 @@ mad o1.zw, -v3.xxxy, l(0.000000, 0.000000, 0.500000, 0.500000), r0.xxxy
 mad o1.xy, v1.xyxx, v4.zwzz, v4.xyxx
 mov o2.xyzw, v5.xyzw
 mov o3.xy, v3.xyxx
-mov o4.xyzw, v6.xyzw
+mov o3.z, v6.x
 ret 
 // Approximately 12 instruction slots used
 #endif
 
 const BYTE vshader_main[] =
 {
-     68,  88,  66,  67, 175,  43, 
-    217,  72, 244,  46, 108,  41, 
-    248, 234,  47,  78, 211,  58, 
-    215,  20,   1,   0,   0,   0, 
+     68,  88,  66,  67,  42, 123, 
+    144,  30,  38,  41, 166, 110, 
+     38, 128,  53,  25, 243, 119, 
+    230, 191,   1,   0,   0,   0, 
     196,   5,   0,   0,   5,   0, 
       0,   0,  52,   0,   0,   0, 
      68,   1,   0,   0,  40,   2, 
@@ -163,7 +163,7 @@ const BYTE vshader_main[] =
       0,   0,   0,   0,   0,   0, 
       0,   0,   0,   0,   3,   0, 
       0,   0,   6,   0,   0,   0, 
-     15,  15,   0,   0,  80,  79, 
+      1,   1,   0,   0,  80,  79, 
      83,   0,  84,  69,  88,   0, 
      73,  80,  79,  83,   0,  73, 
      83,  73,  90,  69,   0,  73, 
@@ -196,8 +196,8 @@ const BYTE vshader_main[] =
       3,  12,   0,   0, 189,   0, 
       0,   0,   0,   0,   0,   0, 
       0,   0,   0,   0,   3,   0, 
-      0,   0,   4,   0,   0,   0, 
-     15,   0,   0,   0,  83,  86, 
+      0,   0,   3,   0,   0,   0, 
+      4,  11,   0,   0,  83,  86, 
      95,  80,  79,  83,  73,  84, 
      73,  79,  78,   0,  84,  69, 
      88,  67,  79,  79,  82,  68, 
@@ -223,7 +223,7 @@ const BYTE vshader_main[] =
      16,   0,   4,   0,   0,   0, 
      95,   0,   0,   3, 242,  16, 
      16,   0,   5,   0,   0,   0, 
-     95,   0,   0,   3, 242,  16, 
+     95,   0,   0,   3,  18,  16, 
      16,   0,   6,   0,   0,   0, 
     103,   0,   0,   4, 242,  32, 
      16,   0,   0,   0,   0,   0, 
@@ -236,8 +236,8 @@ const BYTE vshader_main[] =
       2,   0,   0,   0, 101,   0, 
       0,   3,  50,  32,  16,   0, 
       3,   0,   0,   0, 101,   0, 
-      0,   3, 242,  32,  16,   0, 
-      4,   0,   0,   0, 104,   0, 
+      0,   3,  66,  32,  16,   0, 
+      3,   0,   0,   0, 104,   0, 
       0,   2,   2,   0,   0,   0, 
      50,   0,   0,   9,  50,   0, 
      16,   0,   0,   0,   0,   0, 
@@ -295,9 +295,9 @@ const BYTE vshader_main[] =
       0,   5,  50,  32,  16,   0, 
       3,   0,   0,   0,  70,  16, 
      16,   0,   3,   0,   0,   0, 
-     54,   0,   0,   5, 242,  32, 
-     16,   0,   4,   0,   0,   0, 
-     70,  30,  16,   0,   6,   0, 
+     54,   0,   0,   5,  66,  32, 
+     16,   0,   3,   0,   0,   0, 
+     10,  16,  16,   0,   6,   0, 
       0,   0,  62,   0,   0,   1, 
      83,  84,  65,  84, 148,   0, 
       0,   0,  12,   0,   0,   0, 

@@ -18,7 +18,7 @@ global __declspec(thread) Arena *local_arena = 0;
 global __declspec(thread) IWICImagingFactory *local_wic_factory = 0;
 global HANDLE threads[VIEW_NUM_THREADS];
 
-void
+internal void
 view_init_threads(Arena *arena)
 {
   AssertPow2(VIEW_THREAD_QUEUE_CAPACITY);
@@ -46,8 +46,8 @@ view_init_threads(Arena *arena)
   }
 }
 
-void
-view_destroy_threads()
+internal void
+view_destroy_threads(void)
 {
   
   // nb: send a poison pill to all threads
@@ -89,8 +89,8 @@ view_destroy_threads()
   }
 }
 
-DWORD WINAPI 
-view_thread_proc(LPVOID *param)
+internal DWORD WINAPI
+view_thread_proc(LPVOID param)
 {
   
   //- nb: thread local memory setup
@@ -206,7 +206,7 @@ view_thread_proc(LPVOID *param)
   return 0;
 }
 
-b32
+internal b32
 view_push_work(View_ThreadWorkQueue *queue, u32 idx, String8 filename, b32 is_thumb, b32 should_kill)
 {
   EnterCriticalSection(&queue->critical_section);
@@ -233,7 +233,7 @@ view_push_work(View_ThreadWorkQueue *queue, u32 idx, String8 filename, b32 is_th
   return 1;
 }
 
-void
+internal void
 view_poll_result(View_ThreadResultQueue *queue)
 {
   EnterCriticalSection(&queue->critical_section);
@@ -561,12 +561,6 @@ view_draw()
     r_draw_quad(view_state->current_offset.x, view_state->current_offset.y,
                 view_state->current_size.x, view_state->current_size.y,
                 0, 0, 65535, 65535, 0xffffffff, texture);
-#if 0    
-    // constant buffer approach, probably way less efficient
-    r_set_transform(view_state->offset.x, view_state->offset.y, view_state->scale, view_state->scale);
-    r_draw_texture(view_state->current_image->texture, 0, 0);
-    r_set_transform(0, 0, 1, 1);
-#endif
   }
   view_strip_draw();
 }
@@ -607,7 +601,7 @@ view_ms_until_redraw()
 }
 
 internal b32
-view_animate(double dt)
+view_animate(f64 dt)
 {
   b32 need_redraw = 1;
   
@@ -780,36 +774,6 @@ view_release_image_textures(View_Image *img)
   {
     r_tex2d_release(img->texture);
   }
-}
-
-internal String8
-view_strip_to_directory(String8 str)
-{
-  String8 result = str;
-  
-  if(str.size > 0)
-  {
-    Temp temp = scratch_begin();
-    String16 arg16 = str16_from_8(temp.arena, str);
-    DWORD attribs = GetFileAttributesW((WCHAR *)arg16.str);
-    
-    // Check if the path exists AND is NOT a directory
-    if (attribs != INVALID_FILE_ATTRIBUTES && !(attribs & FILE_ATTRIBUTE_DIRECTORY))
-    {
-      // It's a file: strip the trailing filename to get the directory
-      result = str8_strip_to_last_slash(str);
-      
-      // Clean up any trailing slash left behind (e.g. "C:/dir/" -> "C:/dir")
-      if (result.size > 1 && (result.str[result.size - 1] == '/' || result.str[result.size - 1] == '\\'))
-      {
-        result.size -= 1;
-      }
-    }
-    
-    scratch_end(temp);
-  }
-  
-  return result;
 }
 
 internal void
@@ -1192,13 +1156,6 @@ view_set_image(u32 idx)
   {
     view_reset_image();
   }
-}
-
-internal iVec2
-view_get_image_size(View_Image *img)
-{
-  R_Tex2D *tex2d = r_tex2d_from_handle(img->texture);
-  return (iVec2){tex2d->width, tex2d->height};
 }
 
 internal View_Image *

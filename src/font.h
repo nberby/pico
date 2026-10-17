@@ -361,22 +361,17 @@ struct F_State
   // TODO(nb): atlas eviction? probably not
   F_Atlas                   *atlas;
   u32                       atlas_count;  // current atlas count
-  R_Handle                  ascii_atlas;
-  
+
   //- nb: font face cache
   F_FontFaceNode            **font_face_map;
-  F_FontInstanceNode        **font_instance_map; 
-  u32                       font_face_map_count;
-  u32                       font_instance_map_count;
-  
+  F_FontInstanceNode        **font_instance_map;
+
   F_FontFace                *first_font_face_to_free;
-  
-  
 };
 
-internal void f_init();
-internal void f_destroy();
-internal void f_frame();
+internal void f_init(Arena *arena);
+internal void f_destroy(void);
+internal void f_frame(void);
 
 internal void f_draw_string(Arena *arena, F_FontInstance *instance, String8 string, f32 x, f32 y, u32 color);
 internal void f_draw_string_fallback(Arena *arena, String8 string, f32 x, f32 y, u32 color);
@@ -385,13 +380,9 @@ internal f32  f_line_height(F_FontInstance *instance);
 
 internal F_Atlas *f_atlas_alloc(Arena *arena);
 internal void f_raster_glyph(Arena *arena, F_FontInstance *instance, F_GlyphNode *node);
-internal void f_raster_glyphs(Arena *arena, F_FontInstance *instance, String8 str);
 // TODO(nb): Some writing systems (e.g. arabic) need extra care, so simply rasterizing
-// individual glyphs isn't always a feasible option. This should return a texture with
-// a properly rasterized string, letting DWrite handle the text format.
-// Store strings in cache?
-internal R_Handle f_raster_string(F_FontInstance *instance, String8 str); 
-
+// individual glyphs isn't always a feasible option. Rasterize whole strings with DWrite
+// handling the text format, and cache them? (an unfinished f_raster_string is in git history)
 
 internal F_FontInstance *f_get_or_load_font_instance(Arena *arena, F_FontFace *face, u32 size);
 internal F_FontFace *f_get_or_load_font_face(Arena *arena, String8 family_name, u32 weight, u32 style);
@@ -399,6 +390,5 @@ internal F_GlyphNode *f_get_or_insert_glyph(Arena *arena, F_FontInstance *instan
 
 
 global F_State *f_state = 0;
-global F_GlyphNode f_glyph_node_nil = {&f_glyph_node_nil};
 
 #endif //FONT_H
