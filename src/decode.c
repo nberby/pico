@@ -3,7 +3,8 @@
 #pragma comment(lib, "windowscodecs")
 
 internal void *
-decode_image(Arena *arena, IWICImagingFactory *factory, String8 filename, u32 max_dim, u32 *out_width, u32 *out_height)
+decode_image(Arena *arena, IWICImagingFactory *factory, String8 filename, u32 max_dim, u32 *out_width, u32 *out_height,
+             u32 *out_source_width, u32 *out_source_height)
 {
   String16 str16 = str16_from_8(arena, filename);
 
@@ -44,6 +45,16 @@ decode_image(Arena *arena, IWICImagingFactory *factory, String8 filename, u32 ma
   u32 height;
   converter->lpVtbl->GetSize(converter, &width, &height);
   IWICBitmapSource *source = (IWICBitmapSource *)converter;
+
+  // nb: before scaling, so thumbnails can tell how big the real image is
+  if(out_source_width)
+  {
+    *out_source_width = width;
+  }
+  if(out_source_height)
+  {
+    *out_source_height = height;
+  }
 
   // nb: scale down to fit max_dim x max_dim, keeping the aspect ratio
   IWICBitmapScaler *scaler = NULL;

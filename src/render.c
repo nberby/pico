@@ -445,7 +445,6 @@ r_create_window_size_dependent_resources()
   r_state->context->lpVtbl->IASetInputLayout(r_state->context, r_state->input_layouts[0]);
   r_state->context->lpVtbl->VSSetShader(r_state->context, r_state->vertex_shaders[0], NULL, 0);
   r_state->context->lpVtbl->PSSetShader(r_state->context, r_state->pixel_shaders[0], NULL, 0);
-  r_set_sampler(r_state->sampler_kind); // nb: keep the user's choice across resizes
   r_state->context->lpVtbl->OMSetBlendState(r_state->context, r_state->main_blend_state, NULL, 0xffffffff);
 } 
 
@@ -564,11 +563,22 @@ r_render_pass(R_Batch *batches, u32 batch_count, R_QuadInstance *cpu_instances, 
   r_state->context->lpVtbl->IASetVertexBuffers(r_state->context, 0, 2, vbs, strides, offsets);
   r_state->context->lpVtbl->IASetPrimitiveTopology(r_state->context, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
   
+  ID3D11SamplerState *samplers[R_SamplerKind_COUNT] =
+  {
+    r_state->mip_sampler,
+    r_state->linear_sampler,
+    r_state->point_sampler,
+  };
+  R_SamplerKind bound_sampler = R_SamplerKind_COUNT; // nb: nothing bound yet
+
   for(u32 i = 0; i < batch_count; i += 1)
   {
     R_Batch *batch = &batches[i];
-    // nb: set texture
-    //R_Tex2D *tex2d = r_tex2d_from_handle(texture);
+    if(batch->state.sampler != bound_sampler)
+    {
+      bound_sampler = batch->state.sampler;
+      r_state->context->lpVtbl->PSSetSamplers(r_state->context, 0, 1, &samplers[bound_sampler]);
+    }
     r_state->context->lpVtbl->PSSetShaderResources(r_state->context, 0, 1, &batch->state.view);
     r_state->context->lpVtbl->DrawInstanced(r_state->context, 
                                             4,
@@ -602,7 +612,7 @@ r_push_instance(R_QuadInstance instance, R_BatchState state)
   else
   {
     R_Batch *batch = &r_state->batches[r_state->batch_count - 1];
-    if(batch->state.view != state.view)
+    if(batch->state.view != state.view || batch->state.sampler != state.sampler)
     {
       flush = 1; // NOTE(nb): pipeline state changes
     }
@@ -632,6 +642,12 @@ r_push_instance(R_QuadInstance instance, R_BatchState state)
 internal void
 r_draw_quad(f32 x, f32 y, f32 w, f32 h, u16 u, u16 v, u16 uw, u16 vh, u32 color, R_Handle texture)
 {
+  r_draw_quad_sampled(x, y, w, h, u, v, uw, vh, color, texture, r_state->sampler_kind);
+}
+
+internal void
+r_draw_quad_sampled(f32 x, f32 y, f32 w, f32 h, u16 u, u16 v, u16 uw, u16 vh, u32 color, R_Handle texture, R_SamplerKind sampler)
+{
   R_QuadInstance inst = {0};
   {
     inst.ipos.x      = x;
@@ -649,7 +665,8 @@ r_draw_quad(f32 x, f32 y, f32 w, f32 h, u16 u, u16 v, u16 uw, u16 vh, u32 color,
   R_Tex2D *tex2d = r_tex2d_from_handle(texture);
   R_BatchState state = {0};
   {
-    state.view = tex2d->view;
+    state.view    = tex2d->view;
+    state.sampler = sampler;
   }
   r_push_instance(inst, state);
 }
@@ -670,22 +687,17 @@ r_draw_rect(f32 x, f32 y, f32 w, f32 h, f32 radius, u32 color)
   }
   R_BatchState state = {0};
   {
-    state.view = r_tex2d_white.view;
+    state.view    = r_tex2d_white.view;
+    state.sampler = r_state->sampler_kind;
   }
   r_push_instance(inst, state);
 }
 
+// nb: the sampler itself is bound per batch in r_render_pass(), this only picks the default
 internal void
 r_set_sampler(R_SamplerKind kind)
 {
-  ID3D11SamplerState *samplers[R_SamplerKind_COUNT] =
-  {
-    r_state->mip_sampler,
-    r_state->linear_sampler,
-    r_state->point_sampler,
-  };
   r_state->sampler_kind = kind;
-  r_state->context->lpVtbl->PSSetSamplers(r_state->context, 0, 1, &samplers[kind]);
 }
 
 // nb: positions are in pixels, everything else (zoom, pan) is baked into the instances

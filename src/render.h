@@ -31,10 +31,26 @@ struct R_QuadInstance
 };
 #pragma pack(pop)
 
+typedef enum R_SamplerKind
+{
+  R_SamplerKind_Mip,    // nb: trilinear when shrinking, nearest when enlarging (default)
+  R_SamplerKind_Linear,
+  R_SamplerKind_Point,
+  R_SamplerKind_COUNT
+} R_SamplerKind;
+
+global String8 r_sampler_kind_names[R_SamplerKind_COUNT] =
+{
+  {"Mipmapped", 9},
+  {"Linear",    6},
+  {"Nearest",   7},
+};
+
 typedef struct R_BatchState R_BatchState;
 struct R_BatchState
 {
   ID3D11ShaderResourceView *view;
+  R_SamplerKind             sampler;
   // blend mode, scissor etc
 };
 
@@ -65,21 +81,6 @@ struct R_Tex2D
   ID3D11ShaderResourceView   *view;
   u32                        width;
   u32                        height;
-};
-
-typedef enum R_SamplerKind
-{
-  R_SamplerKind_Mip,    // nb: trilinear when shrinking, nearest when enlarging (default)
-  R_SamplerKind_Linear,
-  R_SamplerKind_Point,
-  R_SamplerKind_COUNT
-} R_SamplerKind;
-
-global String8 r_sampler_kind_names[R_SamplerKind_COUNT] =
-{
-  {"Mipmapped", 9},
-  {"Linear",    6},
-  {"Nearest",   7},
 };
 
 typedef struct R_State R_State;
@@ -113,7 +114,7 @@ struct R_State
   ID3D11SamplerState      *point_sampler;
   ID3D11SamplerState      *linear_sampler;
   ID3D11SamplerState      *mip_sampler;    // nb: trilinear when shrinking, point when enlarging (default)
-  R_SamplerKind            sampler_kind;   // nb: the one currently bound
+  R_SamplerKind            sampler_kind;   // nb: the user's choice, used by every draw that doesn't pick its own
   ID3D11DepthStencilState *plain_depth_stencil;
   ////////////////////////////////
   
@@ -159,6 +160,8 @@ internal void r_request_frame(void);
 internal void r_render_pass(R_Batch *batches, u32 batch_count, R_QuadInstance *cpu_instances, u32 instance_count);
 internal void r_push_instance(R_QuadInstance instance, R_BatchState state);
 internal void r_draw_quad(f32 x, f32 y, f32 w, f32 h, u16 u, u16 v, u16 uw, u16 vh, u32 color, R_Handle texture);
+// nb: same, with a sampler other than the user's choice
+internal void r_draw_quad_sampled(f32 x, f32 y, f32 w, f32 h, u16 u, u16 v, u16 uw, u16 vh, u32 color, R_Handle texture, R_SamplerKind sampler);
 internal void r_draw_rect(f32 x, f32 y, f32 w, f32 h, f32 radius, u32 color); // nb: solid, optionally rounded
 internal void r_set_sampler(R_SamplerKind kind);
 

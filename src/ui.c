@@ -404,15 +404,24 @@ ui_draw_info(void)
     rows[row_count++] = (UI_InfoRow){String("File"), name};
     rows[row_count++] = (UI_InfoRow){String("Image"), ui_fmt(temp.arena, "%u / %u", view_state->image_idx + 1, view_state->image_count)};
 
-    if(img->is_loaded && img->size.x > 0.0f)
+    // nb: the size is known from the thumbnail before the full image is loaded
+    if(img->size.x > 0.0f)
     {
       rows[row_count++] = (UI_InfoRow){String("Dimensions"), ui_fmt(temp.arena, "%u x %u", (u32)img->size.x, (u32)img->size.y)};
       rows[row_count++] = (UI_InfoRow){String("Zoom"), ui_fmt(temp.arena, "%.0f%%", view_state->current_size.x / img->size.x * 100.0f)};
     }
     else
     {
+      rows[row_count++] = (UI_InfoRow){String("Dimensions"), img->is_loaded ? String("Unknown") : String("Loading...")};
+    }
+    if(!view_image_is_ready(img))
+    {
       String8 status = img->is_loaded ? String("Failed to load") : String("Loading...");
-      rows[row_count++] = (UI_InfoRow){String("Dimensions"), status};
+      if(img->thumb_loaded)
+      {
+        status = img->is_loaded ? String("Failed, showing thumbnail") : String("Loading, showing thumbnail");
+      }
+      rows[row_count++] = (UI_InfoRow){String("Status"), status};
     }
 
     // nb: query once, then cached on the image

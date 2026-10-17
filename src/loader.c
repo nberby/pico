@@ -149,14 +149,19 @@ loader_thread_proc(LPVOID param)
     ID3D11Device3 *device = loader_state->device;
     u32 width  = 0;
     u32 height = 0;
+    u32 source_width  = 0;
+    u32 source_height = 0;
     // nb: animated GIFs get all their frames, thumbnails and single-frame GIFs fall through
     if(!result.is_thumb && str8_ends_with(filename, String(".gif"), 1))
     {
       result.anim = decode_gif(local_arena, local_wic_factory, device, filename, &width, &height);
+      source_width  = width;
+      source_height = height;
     }
     if(!result.anim)
     {
-      u8 *pixels = decode_image(local_arena, local_wic_factory, filename, job.thumb_size, &width, &height);
+      u8 *pixels = decode_image(local_arena, local_wic_factory, filename, job.thumb_size, &width, &height,
+                                &source_width, &source_height);
       if(pixels && result.is_thumb)
       {
         // nb: thumbnails are always drawn 1:1, no mips needed
@@ -167,8 +172,10 @@ loader_thread_proc(LPVOID param)
         r_create_gpu_texture_mipped(device, local_arena, width, height, pixels, &result.texture, &result.view);
       }
     }
-    result.width  = width;
-    result.height = height;
+    result.width         = width;
+    result.height        = height;
+    result.source_width  = source_width;
+    result.source_height = source_height;
     ////////////////////////////////
 
     //- nb: push to result queue

@@ -45,8 +45,10 @@ struct Loader_Result
   u32                       idx;
   u32                       generation;
   b32                       is_thumb;
-  u32                       width;
+  u32                       width;         // nb: of the texture
   u32                       height;
+  u32                       source_width;  // nb: of the image in the file, differs from width for thumbnails
+  u32                       source_height;
 };
 
 // nb: two rings sharing one lock and semaphore. Workers drain full images

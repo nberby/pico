@@ -20,14 +20,27 @@ view_poll_results(void)
     u32 idx = res.idx;
     View_Image *img = &view_state->images[idx];
 
+    //- nb: the user moved on while this was decoding (e.g. two quick jumps in the strip).
+    // Unloading only touches loaded images, so applying it would keep it loaded far outside
+    // the keep window for good. Thumbnails are always kept.
+    if(!res.is_thumb && !view_is_in_keep_window(idx))
+    {
+      loader_result_release(&res);
+      img->is_processing = 0;
+      continue;
+    }
+
     //- nb: animated GIF, wrap every frame in a Tex2D
     if(res.anim)
     {
       Decode_AnimFrames *src = res.anim;
-      View_Anim *anim = arena_push_zero(view_state->dir_arena, sizeof(View_Anim));
+      // nb: one heap block for the struct and both arrays, freed when the image is unloaded.
+      // Not dir_arena: that is only cleared on folder switch, so every reload would grow it.
+      u64 alloc_size = sizeof(View_Anim) + src->frame_count * (sizeof(R_Handle) + sizeof(u32));
+      View_Anim *anim = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, alloc_size);
       anim->frame_count  = src->frame_count;
-      anim->frames       = arena_push(view_state->dir_arena, sizeof(R_Handle) * src->frame_count);
-      anim->frame_end_ms = arena_push(view_state->dir_arena, sizeof(u32) * src->frame_count);
+      anim->frames       = (R_Handle *)(anim + 1);
+      anim->frame_end_ms = (u32 *)(anim->frames + src->frame_count);
       for(u32 i = 0; i < src->frame_count; i += 1)
       {
         R_Tex2D *frame_tex = r_get_first_free_tex2d();
@@ -67,18 +80,40 @@ view_poll_results(void)
       img->thumb_loaded = 1;
       img->thumb_processing = 0;
       img->thumb_size = (Vec2){(f32)res.width, (f32)res.height};
+
+      // nb: the thumbnail also tells the real size, so the camera can be fitted (and the
+      // thumbnail shown as a placeholder) before the full image is decoded
+      if(img->size.x == 0.0f && res.source_width > 0)
+      {
+        img->size = (Vec2){(f32)res.source_width, (f32)res.source_height};
+        if(view_state->image_idx == idx)
+        {
+          view_reset_image();
+        }
+      }
       continue;
     }
 
     img->texture = handle;
     img->is_loaded = 1;
     img->is_processing = 0;
-    img->size = (Vec2){(f32)res.width, (f32)res.height};
 
-    // NOTE(nb): We need this to set the canvas on the first load.
+    // nb: keep the size from the thumbnail if the decode failed
+    Vec2 old_size = img->size;
+    if(res.width > 0)
+    {
+      img->size = (Vec2){(f32)res.width, (f32)res.height};
+    }
+
     if(view_state->image_idx == idx)
     {
-      view_reset_image();
+      // nb: usually the placeholder already fitted the camera to this size, and refitting
+      // would undo zooming done in the meantime. Only refit if the size is new or differs
+      // (e.g. a GIF whose first frame is smaller than its canvas).
+      if(old_size.x != img->size.x || old_size.y != img->size.y)
+      {
+        view_reset_image();
+      }
       view_state->anim_start_qpc = view_now_qpc(); // nb: play from the first frame once it shows up
     }
   }
@@ -139,13 +174,27 @@ view_destroy(void)
   arena_release(view_state->dir_arena);
 }
 
-// nb: the texture view_draw() shows right now, the current GIF frame for animations
+// nb: the full image (or GIF frame) once it's on the GPU
+internal b32
+view_image_is_ready(View_Image *img)
+{
+  if(!img->is_loaded)
+  {
+    return 0;
+  }
+  R_Handle texture = img->anim ? img->anim->frames[0] : img->texture;
+  return r_tex2d_from_handle(texture)->view != NULL; // nb: NULL if the texture couldn't be created
+}
+
+// nb: the texture view_draw() shows right now: the current GIF frame for animations, or the
+// thumbnail stretched to size while the full image is still loading
 internal R_Handle
-view_current_texture(void)
+view_current_texture(b32 *out_is_placeholder)
 {
   R_Handle texture = {0};
+  b32 is_placeholder = 0;
   View_Image *img = view_get_current_image();
-  if(img)
+  if(img && view_image_is_ready(img))
   {
     texture = img->texture;
     if(img->anim)
@@ -153,27 +202,39 @@ view_current_texture(void)
       texture = img->anim->frames[view_anim_frame(img->anim, NULL)];
     }
   }
+  else if(img && img->thumb_loaded)
+  {
+    texture = img->thumb;
+    is_placeholder = 1;
+  }
+  if(out_is_placeholder)
+  {
+    *out_is_placeholder = is_placeholder;
+  }
   return texture;
 }
 
 internal b32
 view_frame_due(void)
 {
-  R_Handle current = view_current_texture();
+  R_Handle current = view_current_texture(NULL);
   return current.U64[0] != view_state->last_drawn_texture.U64[0];
 }
 
 internal void
 view_draw(void)
 {
-  R_Handle texture = view_current_texture();
+  b32 is_placeholder = 0;
+  R_Handle texture = view_current_texture(&is_placeholder);
   view_state->last_drawn_texture = texture;
   if(view_get_current_image())
   {
-    //- nb: draw the image centered
-    r_draw_quad(view_state->current_offset.x, view_state->current_offset.y,
-                view_state->current_size.x, view_state->current_size.y,
-                0, 0, 65535, 65535, 0xffffffff, texture);
+    //- nb: draw the image centered. A stretched thumbnail would look blocky with the default
+    // sampler (nearest when enlarging), so the placeholder always uses linear filtering.
+    R_SamplerKind sampler = is_placeholder ? R_SamplerKind_Linear : r_state->sampler_kind;
+    r_draw_quad_sampled(view_state->current_offset.x, view_state->current_offset.y,
+                        view_state->current_size.x, view_state->current_size.y,
+                        0, 0, 65535, 65535, 0xffffffff, texture, sampler);
   }
 }
 
@@ -317,7 +378,9 @@ view_load_image(u32 idx)
                                   img->filename,
                                   0,
                                   &width,
-                                  &height);
+                                  &height,
+                                  NULL,
+                                  NULL);
     // TODO(nb): don't rely on this arena
     R_Handle texture = r_tex2d_alloc(width, height, pixels);
     temp_end(temp);
@@ -338,13 +401,12 @@ view_unload_image(u32 idx)
   {
     view_release_image_textures(img);
     img->texture = (R_Handle){0};
-    img->anim = NULL; // NOTE(nb): the View_Anim arrays stay in dir_arena until the folder changes
     img->is_loaded = 0;
     img->is_processing = 0;
   }
 }
 
-// nb: releases the full image (every frame for animations), not the thumbnail
+// nb: releases the full image (every frame and the View_Anim for animations), not the thumbnail
 internal void
 view_release_image_textures(View_Image *img)
 {
@@ -354,6 +416,8 @@ view_release_image_textures(View_Image *img)
     {
       r_tex2d_release(img->anim->frames[i]);
     }
+    HeapFree(GetProcessHeap(), 0, img->anim);
+    img->anim = NULL;
   }
   else
   {
@@ -550,61 +614,23 @@ view_set_image(u32 idx)
     idx = 0;
   }
   
-  u32 prev_idx = view_state->image_idx;
-
   view_state->image_idx = idx;
   view_state->anim_start_qpc = view_now_qpc();
   view_load_image(idx);
-  
+
   ////////////////////////////////
-  //- nb: Evict images 
-  // Unload images that are enough away to be of interest.
-  
-  // nb: clean up left side: [0, idx - VIEW_KEEP_COUNT)
-  if(idx > VIEW_KEEP_COUNT)
+  //- nb: Evict images
+  // Unload every full image outside the keep window. A full scan rather than sweeping the
+  // range we moved through, so jumps in any direction (e.g. from the strip) can't leave
+  // anything behind. O(image_count), which is nothing next to decoding one image.
+  for(u32 i = 0; i < view_state->image_count; i += 1)
   {
-    u32 evict_end = idx - VIEW_KEEP_COUNT;
-    
-    // nb: determine how far back we need to sweep
-    u32 evict_start;
-    if(prev_idx > VIEW_KEEP_COUNT && prev_idx - VIEW_KEEP_COUNT < evict_end)
-    {
-      evict_start = prev_idx - VIEW_KEEP_COUNT;
-    }
-    else
-    {
-      if(evict_end > VIEW_KEEP_COUNT)
-      {
-        evict_start = evict_end - VIEW_KEEP_COUNT;
-      }
-      else
-      {
-        evict_start = 0;
-      }
-    }
-    
-    for (u32 i = evict_start; i < evict_end; i++)
+    if(!view_is_in_keep_window(i))
     {
       view_unload_image(i);
     }
   }
-  
-  // nb: clean up right side: (idx + VIEW_KEEP_COUNT, image_count)
-  u32 evict_right_start = idx + VIEW_KEEP_COUNT + 1;
-  if(evict_right_start < view_state->image_count)
-  {
-    u32 evict_right_end = evict_right_start + VIEW_NEIGHBOR_COUNT + 1;
-    if(evict_right_end > view_state->image_count)
-    {
-      evict_right_end = view_state->image_count;
-    }
-    
-    for(u32 i = evict_right_start; i < evict_right_end; i++)
-    {
-      view_unload_image(i);
-    }
-  }
-  
+
   ////////////////////////////////
   //- nb: Load images
   // Load the current index as well as neighboring images.
@@ -629,14 +655,24 @@ view_set_image(u32 idx)
     view_load_image(neighbor_idx);
   }
 
-  // NOTE(nb): we need to reset on every image swap but the first. As it stands, the main thread
-  // also calls view_reset() in view_poll_result because by the time this current
-  // function is called on program launch, threads have not been polled yet,
-  // so the program isn't aware of the image dimensions.
-  if(view_state->images[idx].is_loaded)
+  // NOTE(nb): fit the camera as soon as the size is known. That's now if the image or its
+  // thumbnail has been loaded before, otherwise view_poll_results() does it once the first
+  // of the two arrives.
+  if(view_state->images[idx].size.x > 0.0f)
   {
     view_reset_image();
   }
+}
+
+// nb: full images further than VIEW_KEEP_COUNT from the current one get unloaded. The gap
+// between VIEW_NEIGHBOR_COUNT (loaded) and VIEW_KEEP_COUNT (kept) means stepping back and
+// forth doesn't reload anything.
+internal b32
+view_is_in_keep_window(u32 idx)
+{
+  u32 current  = view_state->image_idx;
+  u32 distance = (idx > current) ? (idx - current) : (current - idx);
+  return distance <= VIEW_KEEP_COUNT;
 }
 
 internal View_Image *

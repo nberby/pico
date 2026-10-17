@@ -24,8 +24,10 @@ struct Decode_AnimFrames
 };
 
 // nb: RGBA pixels in arena, NULL on failure. max_dim > 0 scales the image down to fit
-// a max_dim x max_dim box while decoding.
-internal void *decode_image(Arena *arena, IWICImagingFactory *factory, String8 filename, u32 max_dim, u32 *out_width, u32 *out_height);
+// a max_dim x max_dim box while decoding. out_width/height is the decoded (maybe scaled)
+// size, out_source_width/height the size of the image in the file. Both optional.
+internal void *decode_image(Arena *arena, IWICImagingFactory *factory, String8 filename, u32 max_dim, u32 *out_width, u32 *out_height,
+                            u32 *out_source_width, u32 *out_source_height);
 
 // nb: every frame of an animated GIF as a mipmapped texture. NULL for single-frame or
 // broken GIFs, so the caller can fall back to decode_image().

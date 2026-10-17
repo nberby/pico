@@ -8,15 +8,8 @@
 // The image list of the current folder, which images are loaded (current plus neighbors),
 // the zoom/pan camera and animation playback. Loading itself happens in the loader.
 
-/*TODO(nb):
-1. Need an eviction system for images that no longer need to be loaded. Maybe this should
--  should be slightly more lenient than the neighbor_depth used for loading? Let's say
--  I load the 3 closest pictures to the current cursor, but only start evicting images
--  that are further than 3*2 from the cursor? Something like that.
-*/
-
-#define VIEW_NEIGHBOR_COUNT  5
-#define VIEW_KEEP_COUNT      VIEW_NEIGHBOR_COUNT * 3
+#define VIEW_NEIGHBOR_COUNT  5                         // nb: loaded on each side of the current image
+#define VIEW_KEEP_COUNT      (VIEW_NEIGHBOR_COUNT * 3) // nb: full images further away than this are unloaded
 
 //- nb: zoom limits
 #define VIEW_MAX_ZOOM              64.0f  // nb: one image pixel at most 64 screen pixels
@@ -38,8 +31,8 @@ struct View_Image
 {
   String8           filename;
   R_Handle          texture; // nb: first frame for animations
-  View_Anim         *anim;   // nb: NULL for still images
-  Vec2              size;
+  View_Anim         *anim;   // nb: NULL for still images. One heap block, freed with the textures
+  Vec2              size;      // nb: real size in pixels, known from the thumbnail before the full load. 0 = unknown
   u64               file_size; // nb: bytes, queried lazily by the info panel, 0 = unknown
   b32               is_loaded;
   b32               is_processing; // so threads dont attempt to load the same image multiple times
@@ -75,7 +68,7 @@ struct View_State
   R_Handle           last_drawn_texture; // nb: what is on screen, see view_frame_due()
 };
 
-// TODO(nb): a cleanup function for when loading a different folder than theone the process spawned in
+// TODO(nb): a cleanup function for when loading a different folder than the one the process spawned in
 
 internal void view_init(Arena *arena);
 internal void view_destroy(void);
@@ -83,7 +76,8 @@ internal void view_draw(void);
 internal b32  view_animate(f64 dt); // nb: returns 1 while the view still needs redrawing
 internal void view_reset_image(void);
 internal b32  view_poll_results(void); // nb: applies everything the loader has finished, 1 if anything was
-internal R_Handle view_current_texture(void);
+internal b32  view_image_is_ready(View_Image *img); // nb: full image on the GPU, not just the thumbnail
+internal R_Handle view_current_texture(b32 *out_is_placeholder);
 internal b32  view_frame_due(void);    // nb: the image on screen is outdated (next GIF frame, image finished loading)
 
 internal void view_load_image(u32 idx);
@@ -101,6 +95,7 @@ internal b32  view_get_idx_from_filename(String8 filename, u32 *idx);
 
 // nb: sets the active image
 internal void view_set_image(u32 idx);
+internal b32  view_is_in_keep_window(u32 idx);
 internal View_Image *view_get_current_image(void);
 
 internal void view_image_next(void);
