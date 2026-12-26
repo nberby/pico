@@ -5,10 +5,7 @@
 
 #include <d3d11_3.h>
 
-#define R_MAX_INSTANCE_DATA_COUNT 2048
-// nb: full range of the UV
-#define R_UV_FULL {0, 0, 65535, 65535}
-
+// nb: vertex shader constant buffer, maps pixel coordinates to clip space
 typedef struct R_TransformCB R_TransformCB;
 struct R_TransformCB
 {
@@ -34,10 +31,26 @@ struct R_QuadInstance
 };
 #pragma pack(pop)
 
+typedef enum R_SamplerKind
+{
+  R_SamplerKind_Mip,    // nb: trilinear when shrinking, nearest when enlarging (default)
+  R_SamplerKind_Linear,
+  R_SamplerKind_Point,
+  R_SamplerKind_COUNT
+} R_SamplerKind;
+
+global String8 r_sampler_kind_names[R_SamplerKind_COUNT] =
+{
+  {"Mipmapped", 9},
+  {"Linear",    6},
+  {"Nearest",   7},
+};
+
 typedef struct R_BatchState R_BatchState;
 struct R_BatchState
 {
   ID3D11ShaderResourceView *view;
+  R_SamplerKind             sampler;
   // blend mode, scissor etc
 };
 
@@ -84,13 +97,7 @@ struct R_State
   u32                     width;
   u32                     height;
   D3D11_VIEWPORT          viewport;
-  ////////////////////////////////
   Mat4                    projection;
-  Mat4                    translation;
-  Mat4                    scale;
-  Mat4                    world;
-  Mat4                    final_transform;
-  ////////////////////////////////
   
   //- nb: D3D11 context
   ID3D11Device            *base_device;
@@ -104,13 +111,16 @@ struct R_State
   ////////////////////////////////
   ID3D11RasterizerState1  *main_rasterizer;
   ID3D11BlendState        *main_blend_state;
-  ID3D11BlendState        *no_blend_state;
   ID3D11SamplerState      *point_sampler;
   ID3D11SamplerState      *linear_sampler;
-  ID3D11DepthStencilState *noop_depth_stencil;
+  ID3D11SamplerState      *mip_sampler;    // nb: trilinear when shrinking, point when enlarging (default)
+  R_SamplerKind            sampler_kind;   // nb: the user's choice, used by every draw that doesn't pick its own
   ID3D11DepthStencilState *plain_depth_stencil;
   ////////////////////////////////
   
+  //- nb: on-demand rendering, see r_request_frame()
+  b32                     frame_requested;
+
   //- nb: batching
   R_QuadInstance         *instances;
   u32                     instance_count;
@@ -128,38 +138,44 @@ struct R_State
   //- nb: buffers
   ID3D11Buffer            *vertex_buffer;
   ID3D11Buffer            *instance_buffer_2mb;
-  
-  // TODO(nb): find a use for these
-  //ID3D11Buffer            *first_buffer_to_free;
-  //ID3D11Buffer            *last_buffer_to_free;
-  //ID3D11Buffer            *index_buffer;
-  //ID3D11Buffer            *instance_buffer_64kb;
 };
 
 internal void r_init(Arena *arena);
-internal void r_destroy();
-internal void r_create_device_resources();
-internal void r_create_size_dependent_resources();
+internal void r_destroy(void);
+internal void r_create_device_resources(void);
+internal void r_create_window_size_dependent_resources(void);
 internal void r_set_window(void *handle, u32 width, u32 height);
-internal void r_window_size_changed(u32 width, u32 height);
-internal void r_handle_device_lost();
+internal b32  r_window_size_changed(u32 width, u32 height); // nb: returns 1 if the size actually changed
+internal void r_handle_device_lost(void);
 
-internal void r_set_transform(f32 x, f32 y, f32 scale_x, f32 scale_y);
+internal void r_upload_projection(void);
 
-internal void r_begin_frame();
-internal void r_end_frame();
+internal void r_begin_frame(Arena *frame_arena);
+internal void r_end_frame(void);
+
+// nb: frames are only drawn when something asks for one. Call this whenever something
+// visible changed; the main loop draws a frame and clears the request.
+internal void r_request_frame(void);
 
 internal void r_render_pass(R_Batch *batches, u32 batch_count, R_QuadInstance *cpu_instances, u32 instance_count);
 internal void r_push_instance(R_QuadInstance instance, R_BatchState state);
 internal void r_draw_quad(f32 x, f32 y, f32 w, f32 h, u16 u, u16 v, u16 uw, u16 vh, u32 color, R_Handle texture);
+// nb: same, with a sampler other than the user's choice
+internal void r_draw_quad_sampled(f32 x, f32 y, f32 w, f32 h, u16 u, u16 v, u16 uw, u16 vh, u32 color, R_Handle texture, R_SamplerKind sampler);
+internal void r_draw_rect(f32 x, f32 y, f32 w, f32 h, f32 radius, u32 color); // nb: solid, optionally rounded
+internal void r_set_sampler(R_SamplerKind kind);
 
-internal R_Tex2D *r_get_first_free_tex2d();
-//internal ID3D11Buffer *r_get_instance_scratch_buffer(u64 size);
+internal R_Tex2D *r_get_first_free_tex2d(void);
+// nb: builds the full mip chain on the CPU, so it's safe to call from worker threads
+// (no immediate context needed). arena is used for the chain and reset afterwards.
+internal void r_create_gpu_texture_mipped(ID3D11Device3 *device, Arena *arena, u32 width, u32 height, u8 *data,
+                                          ID3D11Texture2D **texture, ID3D11ShaderResourceView **view);
+internal void r_downsample_rgba(u8 *src, u32 src_w, u32 src_h, u8 *dst, u32 dst_w, u32 dst_h);
 internal void r_create_gpu_texture(ID3D11Device3 *device, u32 width, u32 height, u8 *data,
                                    ID3D11Texture2D **texture, ID3D11ShaderResourceView **view);
-internal R_Handle r_tex2d_alloc(Arena *arena, u32 w, u32 h, u8 *data);
+internal R_Handle r_tex2d_alloc(u32 w, u32 h, u8 *data);
 internal void r_tex2d_release(R_Handle handle);
-internal void r_tex2d_update_subregion(R_Handle, u32 x, u32 y, u32 w, u32 h, void *data);
+internal void r_tex2d_update_subregion(R_Handle handle, u32 x, u32 y, u32 w, u32 h, const void *data);
 
 // nb: converts 4 floats to 4 shorts, for use as UV rects
 internal void r_pack_uv_rect_simd(const f32 *uv_in, u16 *uv_out);
@@ -170,8 +186,12 @@ internal R_Tex2D *r_tex2d_from_handle(R_Handle handle);
 internal R_Handle r_handle_from_tex2d(R_Tex2D *texture);
 
 global R_State *r_state = 0;
+
+// nb: sRGB <-> linear tables for gamma-correct mip generation, filled in r_init()
+// before any worker thread exists, read-only afterwards
+global f32 r_srgb_to_linear[256];
+global u8  r_linear_to_srgb[4096];
 global R_Tex2D r_tex2d_nil = {&r_tex2d_nil};
 global R_Tex2D r_tex2d_white = {&r_tex2d_nil};
-global R_Tex2D r_tex2d_error = {&r_tex2d_nil};
 
 #endif //RENDER_H

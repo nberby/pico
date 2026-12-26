@@ -1,12 +1,8 @@
 #include "render.h"
-//#include <d3dcompiler.h>
 #include <strsafe.h>
 
 #pragma comment(lib, "d3d11")
 #pragma comment(lib, "dxguid")
-//#pragma comment(lib, "d3dcompiler")
-
-////////////////////////////////
 
 ////////////////////////////////
 //~ nb: Input layout elements
@@ -27,12 +23,7 @@ global D3D11_INPUT_ELEMENT_DESC r_d3d11_ilay_elements[] =
 
 ////////////////////////////////
 //~ nb: Shader
-// TODO(nb): remove this later?
-#if 0
-#include "shader/shader_main_inc.h"
-#else
 #include "shader/shader_rounded_inc.h"
-#endif
 ////////////////////////////////
 //~ nb: Renderer functions
 internal void 
@@ -40,6 +31,20 @@ r_init(Arena *arena)
 {
   r_state = arena_push(arena, sizeof(R_State));
   r_state->arena = arena;
+
+  //- nb: sRGB transfer tables
+  for(u32 i = 0; i < 256; i += 1)
+  {
+    f32 c = (f32)i / 255.0f;
+    r_srgb_to_linear[i] = (c <= 0.04045f) ? c / 12.92f : powf((c + 0.055f) / 1.055f, 2.4f);
+  }
+  for(u32 i = 0; i < 4096; i += 1)
+  {
+    f32 l = (f32)i / 4095.0f;
+    f32 c = (l <= 0.0031308f) ? l * 12.92f : 1.055f * powf(l, 1.0f / 2.4f) - 0.055f;
+    r_linear_to_srgb[i] = (u8)(c * 255.0f + 0.5f);
+  }
+
   r_create_device_resources();
 }
 
@@ -58,9 +63,7 @@ r_destroy()
   
   //- nb: white texture
   SafeRelease(r_tex2d_white.view);
-  SafeRelease(r_tex2d_error.view);
   SafeRelease(r_tex2d_white.texture);
-  SafeRelease(r_tex2d_error.texture);
   
   //- nb: shader frees
   SafeRelease(r_state->constant_buffers[0]);
@@ -74,14 +77,13 @@ r_destroy()
   
   //- nb: depth/stencil states
   SafeRelease(r_state->plain_depth_stencil);
-  SafeRelease(r_state->noop_depth_stencil);
   
   //- nb: samplers
+  SafeRelease(r_state->mip_sampler);
   SafeRelease(r_state->linear_sampler);
   SafeRelease(r_state->point_sampler);
   
   //- nb: blend states
-  SafeRelease(r_state->no_blend_state);
   SafeRelease(r_state->main_blend_state);
   
   SafeRelease(r_state->main_rasterizer);
@@ -130,18 +132,6 @@ r_create_device_resources()
       info->lpVtbl->Release(info);
     }
   }
-#if 0
-  {
-    IDXGIInfoQueue *info = 0;
-    hr = r_state->base_device->lpVtbl->QueryInterface(r_state->base_device, &IID_IDXGIInfoQueue, (void **)(&info));
-    if(SUCCEEDED(hr))
-    {
-      IDXGIInfoQueue_SetBreakOnSeverity(info, DXGI_DEBUG_ALL, DXGI_INFO_QUEUE_MESSAGE_SEVERITY_CORRUPTION, TRUE);
-      IDXGIInfoQueue_SetBreakOnSeverity(info, DXGI_DEBUG_ALL, DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, TRUE);
-      info->lpVtbl->Release(info);
-    }
-  }
-#endif
 #endif
   
   // nb: get main device
@@ -186,15 +176,6 @@ r_create_device_resources()
     r_state->device->lpVtbl->CreateBlendState(r_state->device, &desc, &r_state->main_blend_state);
   };
   
-  // nb: create empty blend state
-  {
-    D3D11_BLEND_DESC desc = {0};
-    {
-      desc.RenderTarget[0].BlendEnable = 0;
-    }
-    r_state->device->lpVtbl->CreateBlendState(r_state->device, &desc, &r_state->no_blend_state);
-  }
-  
   // nb: create nearest-neighbor sampler
   {
     D3D11_SAMPLER_DESC desc = {0};
@@ -220,16 +201,20 @@ r_create_device_resources()
     }
     r_state->device->lpVtbl->CreateSamplerState(r_state->device, &desc, &r_state->linear_sampler);
   }
-  
-  // nb: create noop depth/stencil state
+
+  // nb: create mip sampler. Trilinear when an image is shrunk, so it stays smooth without
+  // aliasing, nearest when enlarged, so pixels stay sharp. Clamped, so edges don't wrap.
   {
-    D3D11_DEPTH_STENCIL_DESC desc = {0};
+    D3D11_SAMPLER_DESC desc = {0};
     {
-      desc.DepthEnable    = FALSE;
-      desc.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
-      desc.DepthFunc      = D3D11_COMPARISON_LESS;
+      desc.Filter         = D3D11_FILTER_MIN_LINEAR_MAG_POINT_MIP_LINEAR;
+      desc.AddressU       = D3D11_TEXTURE_ADDRESS_CLAMP;
+      desc.AddressV       = D3D11_TEXTURE_ADDRESS_CLAMP;
+      desc.AddressW       = D3D11_TEXTURE_ADDRESS_CLAMP;
+      desc.ComparisonFunc = D3D11_COMPARISON_NEVER;
+      desc.MaxLOD         = D3D11_FLOAT32_MAX;
     }
-    r_state->device->lpVtbl->CreateDepthStencilState(r_state->device, &desc, &r_state->noop_depth_stencil);
+    r_state->device->lpVtbl->CreateSamplerState(r_state->device, &desc, &r_state->mip_sampler);
   }
   
   // nb: create plain depth/stencil state
@@ -322,26 +307,14 @@ r_create_device_resources()
     D3D11_SUBRESOURCE_DATA data = {vertices};
     r_state->device->lpVtbl->CreateBuffer(r_state->device, &desc, &data, &r_state->vertex_buffer);
   }
-  
-  /*
-    // nb: build index buffer
-    {
-      uint32_t indices[] =
-      {
-        0, 1, 2,
-        2, 3, 0
-      };
-      D3D11_BUFFER_DESC desc = {0};
-      {
-        desc.ByteWidth = sizeof(indices);
-        desc.Usage = D3D11_USAGE_IMMUTABLE;
-        desc.BindFlags = D3D11_BIND_INDEX_BUFFER;
-      }
-      D3D11_SUBRESOURCE_DATA data= {indices};
-      r_state->device->lpVtbl->CreateBuffer(r_state->device, &desc, &data, &r_state->index_buffer);
-    }
-    */
-  
+  // nb: 1x1 white texture for solid rects
+  {
+    u32 white = 0xffffffff;
+    r_create_gpu_texture(r_state->device, 1, 1, (u8 *)&white, &r_tex2d_white.texture, &r_tex2d_white.view);
+    r_tex2d_white.width  = 1;
+    r_tex2d_white.height = 1;
+  }
+
   // nb: build instance buffers
   {
     ID3D11Buffer *buffer;
@@ -438,18 +411,15 @@ r_create_window_size_dependent_resources()
   r_state->viewport = (D3D11_VIEWPORT){0.0f, 0.0f, (float)r_state->width, (float)r_state->height, 0.0f, 1.0f};
   
   
-  ////////////////////////////////
-  //- nb: Matrix updates
+  //- nb: pixel coordinates, (0,0) top left
   r_state->projection = mat4_orthographics_off_center_lh(0.0f,
                                                          (float)r_state->width,
                                                          (float)r_state->height,
                                                          0.0f,
                                                          0.0f,
                                                          1.0f);
-  r_set_transform(0, 0, 1, 1);
-  ////////////////////////////////
-  
-  
+  r_upload_projection();
+
   //- nb: render pipeline
   r_state->context->lpVtbl->RSSetViewports(r_state->context, 1, &r_state->viewport);
   D3D11_RECT rect = {0, 0, (LONG)r_state->width, (LONG)r_state->height};
@@ -458,7 +428,6 @@ r_create_window_size_dependent_resources()
   r_state->context->lpVtbl->OMSetDepthStencilState(r_state->context, r_state->plain_depth_stencil, 1);
   r_state->context->lpVtbl->RSSetState(r_state->context, (ID3D11RasterizerState*)r_state->main_rasterizer);
   
-  //r_state->context->lpVtbl->IASetIndexBuffer(r_state->context, r_state->index_buffer, DXGI_FORMAT_R32_UINT, 0);
   r_state->context->lpVtbl->IASetPrimitiveTopology(r_state->context, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
   
   //- nb: set buffers
@@ -476,7 +445,6 @@ r_create_window_size_dependent_resources()
   r_state->context->lpVtbl->IASetInputLayout(r_state->context, r_state->input_layouts[0]);
   r_state->context->lpVtbl->VSSetShader(r_state->context, r_state->vertex_shaders[0], NULL, 0);
   r_state->context->lpVtbl->PSSetShader(r_state->context, r_state->pixel_shaders[0], NULL, 0);
-  r_state->context->lpVtbl->PSSetSamplers(r_state->context, 0, 1, &r_state->point_sampler);
   r_state->context->lpVtbl->OMSetBlendState(r_state->context, r_state->main_blend_state, NULL, 0xffffffff);
 } 
 
@@ -488,17 +456,19 @@ r_set_window(void *window_handle, u32 width, u32 height)
   r_state->height = height;
 }
 
-internal void
+internal b32
 r_window_size_changed(u32 width, u32 height)
 {
   // only resize if the size differs
-  
+
   if(r_state->width != width || r_state->height != height)
   {
     r_state->width = width;
     r_state->height = height;
     r_create_window_size_dependent_resources();
+    return 1;
   }
+  return 0;
   
   /*
 // update color space?
@@ -532,7 +502,7 @@ r_begin_frame(Arena *frame_arena)
   r_state->batch_capacity    = 256;
   r_state->batches           = arena_push(frame_arena, sizeof(R_Batch) * r_state->batch_capacity);
   r_state->batch_count       = 0;
-  
+
   float colors[4] = {0.078f, 0.078f, 0.078f, 1.0f};
   r_state->context->lpVtbl->OMSetRenderTargets(r_state->context, 1, &r_state->framebuffer_rtv, NULL);
   r_state->context->lpVtbl->ClearRenderTargetView(r_state->context, r_state->framebuffer_rtv, colors);
@@ -556,25 +526,19 @@ r_end_frame()
     // If the device was removed for any reason, a new device and swap chain will need to be created
     r_handle_device_lost();
   }
-  
-  
-#if 0  
-  // TODO(nb): flush and release buffers created during the frame
-  for(R_FlushBuffer *node = r_state->first_buffer_to_flush;
-      node != 0;
-      node = node->next)
-  {
-    if (node->buffer)
-    {
-      node->buffer->lpVtbl->Release(node->buffer);
-    }
-  }
-  
-  r_state->first_buffer_to_flush = 0;
-  r_state->last_buffer_to_flush  = 0;
-  arena_clear(r_d3d11_state->buffer_flush_arena);
-#endif
-  draw_call_counter = 0;
+  present_counter  += 1;
+  r_state->frame_requested = 0;
+
+  // nb: the draws all happen in this function, after the frame's UI was built, so the
+  // debug overlay shows the previous frame's count
+  draw_calls_last_frame = draw_call_counter;
+  draw_call_counter     = 0;
+}
+
+internal void
+r_request_frame(void)
+{
+  r_state->frame_requested = 1;
 }
 
 internal void
@@ -599,17 +563,30 @@ r_render_pass(R_Batch *batches, u32 batch_count, R_QuadInstance *cpu_instances, 
   r_state->context->lpVtbl->IASetVertexBuffers(r_state->context, 0, 2, vbs, strides, offsets);
   r_state->context->lpVtbl->IASetPrimitiveTopology(r_state->context, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
   
+  ID3D11SamplerState *samplers[R_SamplerKind_COUNT] =
+  {
+    r_state->mip_sampler,
+    r_state->linear_sampler,
+    r_state->point_sampler,
+  };
+  R_SamplerKind bound_sampler = R_SamplerKind_COUNT; // nb: nothing bound yet
+
   for(u32 i = 0; i < batch_count; i += 1)
   {
     R_Batch *batch = &batches[i];
-    // nb: set texture
-    //R_Tex2D *tex2d = r_tex2d_from_handle(texture);
+    if(batch->state.sampler != bound_sampler)
+    {
+      bound_sampler = batch->state.sampler;
+      r_state->context->lpVtbl->PSSetSamplers(r_state->context, 0, 1, &samplers[bound_sampler]);
+    }
     r_state->context->lpVtbl->PSSetShaderResources(r_state->context, 0, 1, &batch->state.view);
     r_state->context->lpVtbl->DrawInstanced(r_state->context, 
                                             4,
                                             batch->instance_count,
                                             0,             
                                             batch->instance_offset);
+    // nb: counted here rather than read from batch_count, which a mid-frame flush in
+    // r_push_instance() resets
     draw_call_counter += 1;
   }
 }
@@ -635,7 +612,7 @@ r_push_instance(R_QuadInstance instance, R_BatchState state)
   else
   {
     R_Batch *batch = &r_state->batches[r_state->batch_count - 1];
-    if(batch->state.view != state.view)
+    if(batch->state.view != state.view || batch->state.sampler != state.sampler)
     {
       flush = 1; // NOTE(nb): pipeline state changes
     }
@@ -665,6 +642,12 @@ r_push_instance(R_QuadInstance instance, R_BatchState state)
 internal void
 r_draw_quad(f32 x, f32 y, f32 w, f32 h, u16 u, u16 v, u16 uw, u16 vh, u32 color, R_Handle texture)
 {
+  r_draw_quad_sampled(x, y, w, h, u, v, uw, vh, color, texture, r_state->sampler_kind);
+}
+
+internal void
+r_draw_quad_sampled(f32 x, f32 y, f32 w, f32 h, u16 u, u16 v, u16 uw, u16 vh, u32 color, R_Handle texture, R_SamplerKind sampler)
+{
   R_QuadInstance inst = {0};
   {
     inst.ipos.x      = x;
@@ -682,44 +665,51 @@ r_draw_quad(f32 x, f32 y, f32 w, f32 h, u16 u, u16 v, u16 uw, u16 vh, u32 color,
   R_Tex2D *tex2d = r_tex2d_from_handle(texture);
   R_BatchState state = {0};
   {
-    state.view = tex2d->view;
+    state.view    = tex2d->view;
+    state.sampler = sampler;
   }
   r_push_instance(inst, state);
 }
 
-internal void 
-r_set_transform(f32 x, f32 y, f32 scale_x, f32 scale_y)
+internal void
+r_draw_rect(f32 x, f32 y, f32 w, f32 h, f32 radius, u32 color)
 {
-  r_state->translation = mat4_translation(x, y, 0.0f);
-  r_state->scale = mat4_scaling(scale_x, scale_y, 1.0f);
-  r_state->world = mat4_mul(r_state->scale, r_state->translation);
-  r_state->final_transform = mat4_mul(r_state->world, r_state->projection);
-  
-  
-  //- nb: Constant Transform Buffer
+  R_QuadInstance inst = {0};
   {
-    
-    R_TransformCB transform = {r_state->final_transform};
-    
-#if 1    
-    D3D11_MAPPED_SUBRESOURCE mapped;
-    {
-      r_state->context->lpVtbl->Map(r_state->context, (ID3D11Resource*)r_state->constant_buffers[0], 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
-      CopyMemory(mapped.pData, &transform, sizeof(R_TransformCB));
-      r_state->context->lpVtbl->Unmap(r_state->context, (ID3D11Resource*)r_state->constant_buffers[0], 0);
-    }
-#endif
-    
-    // NOTE(nb): might UpdateSubresource be valid as well?
-#if 0    
-    r_state->context->lpVtbl->UpdateSubresource(r_state->context, 
-                                                (ID3D11Resource*)r_state->constant_buffers[0], 
-                                                0, NULL, &transform, 0, 0);
-#endif
-    
-    r_state->context->lpVtbl->VSSetConstantBuffers(r_state->context, 0, 1, &r_state->constant_buffers[0]);
+    inst.ipos.x      = x;
+    inst.ipos.y      = y;
+    inst.isize.x     = w;
+    inst.isize.y     = h;
+    inst.iuv_rect[2] = 65535;
+    inst.iuv_rect[3] = 65535;
+    inst.iuv_col     = color;
+    inst.iradius     = radius;
   }
-  
+  R_BatchState state = {0};
+  {
+    state.view    = r_tex2d_white.view;
+    state.sampler = r_state->sampler_kind;
+  }
+  r_push_instance(inst, state);
+}
+
+// nb: the sampler itself is bound per batch in r_render_pass(), this only picks the default
+internal void
+r_set_sampler(R_SamplerKind kind)
+{
+  r_state->sampler_kind = kind;
+}
+
+// nb: positions are in pixels, everything else (zoom, pan) is baked into the instances
+internal void
+r_upload_projection(void)
+{
+  R_TransformCB transform = {r_state->projection};
+  D3D11_MAPPED_SUBRESOURCE mapped;
+  r_state->context->lpVtbl->Map(r_state->context, (ID3D11Resource*)r_state->constant_buffers[0], 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
+  CopyMemory(mapped.pData, &transform, sizeof(R_TransformCB));
+  r_state->context->lpVtbl->Unmap(r_state->context, (ID3D11Resource*)r_state->constant_buffers[0], 0);
+  r_state->context->lpVtbl->VSSetConstantBuffers(r_state->context, 0, 1, &r_state->constant_buffers[0]);
 }
 
 internal R_Tex2D *
@@ -761,33 +751,6 @@ r_get_first_free_tex2d()
   return texture;
 }
 
-#if 0
-internal ID3D11Buffer *
-r_get_instance_scratch_buffer(u64 size)
-{
-  ID3D11Buffer *buffer = r_state->instance_buffer_64kb;
-  if(size > Kilobytes(64))
-  {
-    // nb create new MB-aligned buffer
-    u64 buffer_size = size;
-    buffer_size += Megabytes(1) - 1;
-    buffer_size -= buffer_size % Megabytes(1);
-    {
-      D3D11_BUFFER_DESC desc = {0};
-      {
-        desc.ByteWidth      = (u32)buffer_size;
-        desc.Usage          = D3D11_USAGE_DYNAMIC;
-        desc.BindFlags      = D3D11_BIND_VERTEX_BUFFER;
-        desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-      }
-      r_state->device->lpVtbl->CreateBuffer(r_state->device, &desc, 0, &buffer);
-    }
-    // TODO(nb): add to free-list and free every frame
-  }
-  return buffer;
-}
-#endif
-
 internal void
 r_create_gpu_texture(ID3D11Device3 *device,
                      u32 width, 
@@ -822,17 +785,113 @@ r_create_gpu_texture(ID3D11Device3 *device,
   }
   
   device->lpVtbl->CreateTexture2D(device, &texture_desc, initial_data, texture);
-  device->lpVtbl->CreateShaderResourceView(device, 
-                                           (ID3D11Resource *)*texture, 
-                                           0, 
+  device->lpVtbl->CreateShaderResourceView(device,
+                                           (ID3D11Resource *)*texture,
+                                           0,
                                            view);
 }
 
+// nb: 2x2 box filter, averaged in linear light (so shrunk images don't darken) and
+// weighted by alpha (so fully transparent pixels don't bleed their color into edges)
+internal void
+r_downsample_rgba(u8 *src, u32 src_w, u32 src_h, u8 *dst, u32 dst_w, u32 dst_h)
+{
+  for(u32 y = 0; y < dst_h; y += 1)
+  {
+    u32 y0 = Min(y * 2,     src_h - 1);
+    u32 y1 = Min(y * 2 + 1, src_h - 1);
+    for(u32 x = 0; x < dst_w; x += 1)
+    {
+      u32 x0 = Min(x * 2,     src_w - 1);
+      u32 x1 = Min(x * 2 + 1, src_w - 1);
+      u8 *samples[4] =
+      {
+        src + (y0 * src_w + x0) * 4,
+        src + (y0 * src_w + x1) * 4,
+        src + (y1 * src_w + x0) * 4,
+        src + (y1 * src_w + x1) * 4,
+      };
+
+      f32 r = 0, g = 0, b = 0, a_sum = 0;
+      for(u32 i = 0; i < 4; i += 1)
+      {
+        f32 a = samples[i][3] * (1.0f / 255.0f);
+        r += r_srgb_to_linear[samples[i][0]] * a;
+        g += r_srgb_to_linear[samples[i][1]] * a;
+        b += r_srgb_to_linear[samples[i][2]] * a;
+        a_sum += a;
+      }
+
+      u8 *out = dst + (y * dst_w + x) * 4;
+      if(a_sum > 0.0f)
+      {
+        f32 inv = 4095.0f / a_sum;
+        out[0] = r_linear_to_srgb[(u32)(r * inv + 0.5f)];
+        out[1] = r_linear_to_srgb[(u32)(g * inv + 0.5f)];
+        out[2] = r_linear_to_srgb[(u32)(b * inv + 0.5f)];
+      }
+      else
+      {
+        out[0] = out[1] = out[2] = 0;
+      }
+      out[3] = (u8)(a_sum * (255.0f / 4.0f) + 0.5f);
+    }
+  }
+}
+
+internal void
+r_create_gpu_texture_mipped(ID3D11Device3 *device, Arena *arena,
+                            u32 width, u32 height, u8 *data,
+                            ID3D11Texture2D **texture, ID3D11ShaderResourceView **view)
+{
+  u32 mip_count = 1;
+  for(u32 dim = Max(width, height); dim > 1; dim >>= 1)
+  {
+    mip_count += 1;
+  }
+
+  //- nb: build every level from the one above it
+  Temp temp = temp_begin(arena);
+  D3D11_SUBRESOURCE_DATA *levels = arena_push(temp.arena, sizeof(D3D11_SUBRESOURCE_DATA) * mip_count);
+  levels[0] = (D3D11_SUBRESOURCE_DATA){data, width * 4, 0};
+  u32 level_w = width;
+  u32 level_h = height;
+  for(u32 i = 1; i < mip_count; i += 1)
+  {
+    u32 next_w = Max(level_w / 2, 1);
+    u32 next_h = Max(level_h / 2, 1);
+    u8 *next = arena_push(temp.arena, next_w * next_h * 4);
+    r_downsample_rgba((u8 *)levels[i - 1].pSysMem, level_w, level_h, next, next_w, next_h);
+    levels[i] = (D3D11_SUBRESOURCE_DATA){next, next_w * 4, 0};
+    level_w = next_w;
+    level_h = next_h;
+  }
+
+  //- nb: create texture with the whole chain
+  D3D11_TEXTURE2D_DESC texture_desc = {0};
+  {
+    texture_desc.Width              = width;
+    texture_desc.Height             = height;
+    texture_desc.MipLevels          = mip_count;
+    texture_desc.ArraySize          = 1;
+    texture_desc.Format             = DXGI_FORMAT_R8G8B8A8_UNORM;
+    texture_desc.SampleDesc.Count   = 1;
+    texture_desc.Usage              = D3D11_USAGE_IMMUTABLE;
+    texture_desc.BindFlags          = D3D11_BIND_SHADER_RESOURCE;
+  }
+  // nb: can fail, e.g. for images past the 16384 texture size limit
+  if(SUCCEEDED(device->lpVtbl->CreateTexture2D(device, &texture_desc, levels, texture)))
+  {
+    device->lpVtbl->CreateShaderResourceView(device, (ID3D11Resource *)*texture, 0, view);
+  }
+  temp_end(temp);
+}
+
 internal R_Handle
-r_tex2d_alloc(Arena *arena, u32 width, u32 height, u8 *data)
+r_tex2d_alloc(u32 width, u32 height, u8 *data)
 {
   // TODO(nb): will crash if sizeof(data) is not w*4
-  R_Tex2D *texture = r_get_first_free_tex2d(arena);
+  R_Tex2D *texture = r_get_first_free_tex2d();
   r_create_gpu_texture(r_state->device, width, height, data, &texture->texture, &texture->view);
   
   // TODO(nb): add more info: format, resource kind etc

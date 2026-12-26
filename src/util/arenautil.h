@@ -55,6 +55,9 @@ internal void *arena_push(Arena *arena, u64 size);
 internal void *arena_push_zero(Arena *arena, u64 size);
 internal void arena_pop_to(Arena *arena, u64 pos);
 internal void arena_clear(Arena *arena);
+// nb: gives committed pages past the current position back to the OS. Popping and clearing
+// keep them committed, so an arena otherwise holds on to its high-water mark.
+internal void arena_decommit_unused(Arena *arena);
 
 ////////////////////////////////
 //~ nb: Helper functions

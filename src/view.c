@@ -1,213 +1,131 @@
 #include "view.h"
 
-#pragma comment(lib, "windowscodecs")
-
-////////////////////////////////
-//~ nb:Threading
+internal u64
+view_now_qpc(void)
+{
+  LARGE_INTEGER now;
+  QueryPerformanceCounter(&now);
+  return (u64)now.QuadPart;
+}
 
 #if THREADING_ENABLED
-global __declspec(thread) Arena *local_arena = 0;
-global __declspec(thread) IWICImagingFactory *local_wic_factory = 0;
-global HANDLE threads[VIEW_NUM_THREADS];
-
-void
-view_init_threads(Arena *arena)
+internal b32
+view_poll_results(void)
 {
-  AssertPow2(VIEW_THREAD_QUEUE_CAPACITY);
-  Assert(VIEW_THREAD_QUEUE_CAPACITY > VIEW_NEIGHBOR_COUNT);
-  
-  View_ThreadContext *thread_context = arena_push(arena, sizeof(View_ThreadContext));
-  thread_context->device = r_state->device;
-  
-  InitializeCriticalSectionAndSpinCount(&view_state->thread_work_queue.critical_section,   4000);
-  InitializeCriticalSectionAndSpinCount(&view_state->thread_result_queue.critical_section, 4000);
-  
-  thread_context->work_queue   = &view_state->thread_work_queue;
-  thread_context->result_queue = &view_state->thread_result_queue;
-  
-  thread_context->work_queue->semaphore = CreateSemaphore(NULL,
-                                                          0,
-                                                          VIEW_THREAD_QUEUE_CAPACITY,
-                                                          NULL);
-  view_state->thread_context = thread_context;
-  
-  for(u32 i = 0; i < VIEW_NUM_THREADS; i += 1)
+  b32 applied = 0;
+  Loader_Result res;
+  while(loader_pop_result(&res))
   {
-    threads[i] = CreateThread(NULL, 0, view_thread_proc, thread_context, 0, NULL);
-  }
-}
-
-void
-view_destroy_threads()
-{
-  
-  // nb: send a poison pill to all threads
-  for(u32 i = 0; i < VIEW_NUM_THREADS; i += 1)
-  {
-    view_push_work(view_state->thread_context->work_queue, 0, String(""), 1);
-  }
-  
-  // nb: wait for threads and close theem
-  WaitForMultipleObjects(VIEW_NUM_THREADS, threads, TRUE, INFINITE);
-  for(u32 i = 0; i < VIEW_NUM_THREADS; i += 1)
-  {
-    CloseHandle(threads[i]);
-  }
-  CloseHandle(view_state->thread_context->work_queue->semaphore);
-  OutputDebugString("[Info] Killed all threads\n");
-  
-  // nb: Free the remaining textures that have been fetched by the threads.
-  // This is essentially a lite version of view_poll_result that does not
-  // allocate memory for a Tex2D. We just want to destroy the D3D11
-  // texture data.
-  View_ThreadResultQueue *queue = view_state->thread_context->result_queue;
-  while(queue->head != queue->tail) 
-  {
-    View_ThreadWorkResult res = queue->items[IndexMask(queue->head, VIEW_THREAD_QUEUE_CAPACITY)];
-    View_Image *img = &view_state->images[res.idx];
-    img->is_loaded = 0;
-    img->is_processing = 0;
-    SafeRelease(res.texture);
-    SafeRelease(res.view);
-    queue->head++;
-  }
-}
-
-DWORD WINAPI 
-view_thread_proc(LPVOID *param)
-{
-  
-  //- nb: thread local memory setup
-  if(!local_arena)
-  {
-    local_arena = arena_alloc_reserve(Megabytes(64));
-  }
-  if(!local_wic_factory)
-  {
-    HRESULT hr = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
-    hr = CoCreateInstance(&CLSID_WICImagingFactory2, 
-                          NULL, 
-                          CLSCTX_INPROC_SERVER, 
-                          &IID_IWICImagingFactory,
-                          (void**)&local_wic_factory);
-    if(FAILED(hr))
-    {
-      OutputDebugString("[Error][Thread] Failed to create thread local WIC factory]\n");
-    }
-  }
-  
-  //- nb: thread loop
-  View_ThreadContext *ctx = (View_ThreadContext*)param;
-  for(;;)
-  {
-    // TODO(nb): use thread local scratch pool instead?
-    arena_clear(local_arena);
-    WaitForSingleObject(ctx->work_queue->semaphore, INFINITE);
-    
-    //- nb: pop work item
-    View_ThreadWorkItem item;
-    EnterCriticalSection(&ctx->work_queue->critical_section);
-    item = ctx->work_queue->items[IndexMask(ctx->work_queue->head, VIEW_THREAD_QUEUE_CAPACITY)];
-    ctx->work_queue->head++;
-    LeaveCriticalSection(&ctx->work_queue->critical_section);
-    
-    // nb: kill thread
-    if(item.should_kill != 0)
-    {
-      break;
-    }
-    
-    View_ThreadWorkResult result = {0};
-    result.idx = item.idx;
-    
-    ////////////////////////////////
-    //- nb: load image and set data
-    String16 str16 = str16_from_8(local_arena, item.filename);
-    u32 width;
-    u32 height;
-    u8 *pixels = view_load_file(local_arena, local_wic_factory, item.filename, &width, &height);
-    r_create_gpu_texture(ctx->device, width, height, pixels, &result.texture, &result.view);
-    result.width = width;
-    result.height = height;
-    ////////////////////////////////
-    
-    /*char buffer[64];
-    sprintf_s(buffer, 128, "[Thread] Loading index %d\n", item.idx);
-    OutputDebugString(buffer);*/
-    
-    //- nb: push to result queue
-    EnterCriticalSection(&ctx->result_queue->critical_section);
-    ctx->result_queue->items[IndexMask(ctx->result_queue->tail, VIEW_THREAD_QUEUE_CAPACITY)] = result;
-    ctx->result_queue->tail++;
-    LeaveCriticalSection(&ctx->result_queue->critical_section);
-  }
-  
-  SafeRelease(local_wic_factory);
-  arena_release(local_arena);
-  CoUninitialize();
-  return 0;
-}
-
-b32
-view_push_work(View_ThreadWorkQueue *queue, u32 idx, String8 filename, b32 should_kill)
-{
-  EnterCriticalSection(&queue->critical_section);
-  // nb: return 0 if the queue is full
-  if((queue->tail - queue->head) >= VIEW_THREAD_QUEUE_CAPACITY) 
-  {
-    LeaveCriticalSection(&queue->critical_section);
-    return 0;
-  }
-  
-  View_ThreadWorkItem* item = &queue->items[IndexMask(queue->tail, VIEW_THREAD_QUEUE_CAPACITY)];
-  u32 size = sizeof(View_ThreadWorkItem);
-  u32 size2 = sizeof(View_ThreadWorkResult);
-  queue->tail++;
-  item->idx = idx;
-  item->should_kill = should_kill;
-  item->filename = filename; 
-  LeaveCriticalSection(&queue->critical_section);
-  ReleaseSemaphore(queue->semaphore, 1, NULL);
-  return 1;
-}
-
-void
-view_poll_result(View_ThreadResultQueue *queue)
-{
-  EnterCriticalSection(&queue->critical_section);
-  while(queue->head != queue->tail) 
-  {
-    View_ThreadWorkResult res = queue->items[IndexMask(queue->head, VIEW_THREAD_QUEUE_CAPACITY)];
+    applied = 1;
     u32 idx = res.idx;
-    
-    // nb: get a texture pointer from the pool
-    R_Tex2D *texture = r_get_first_free_tex2d();
-    
-    texture->width  = res.width;
-    texture->height = res.height;
-    texture->texture = res.texture;
-    texture->view = res.view;
-    
-    R_Handle handle = r_handle_from_tex2d(texture);
     View_Image *img = &view_state->images[idx];
+
+    //- nb: the user moved on while this was decoding (e.g. two quick jumps in the strip).
+    // Unloading only touches loaded images, so applying it would keep it loaded far outside
+    // the keep window for good. Thumbnails are always kept.
+    if(!res.is_thumb && !view_is_in_keep_window(idx))
+    {
+      loader_result_release(&res);
+      img->is_processing = 0;
+      continue;
+    }
+
+    //- nb: animated GIF, wrap every frame in a Tex2D
+    if(res.anim)
+    {
+      Decode_AnimFrames *src = res.anim;
+      // nb: one heap block for the struct and both arrays, freed when the image is unloaded.
+      // Not dir_arena: that is only cleared on folder switch, so every reload would grow it.
+      u64 alloc_size = sizeof(View_Anim) + src->frame_count * (sizeof(R_Handle) + sizeof(u32));
+      View_Anim *anim = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, alloc_size);
+      anim->frame_count  = src->frame_count;
+      anim->frames       = (R_Handle *)(anim + 1);
+      anim->frame_end_ms = (u32 *)(anim->frames + src->frame_count);
+      for(u32 i = 0; i < src->frame_count; i += 1)
+      {
+        R_Tex2D *frame_tex = r_get_first_free_tex2d();
+        frame_tex->width   = res.width;
+        frame_tex->height  = res.height;
+        frame_tex->texture = src->textures[i];
+        frame_tex->view    = src->views[i];
+        anim->frames[i]    = r_handle_from_tex2d(frame_tex);
+        anim->total_ms    += src->delays_ms[i];
+        anim->frame_end_ms[i] = anim->total_ms;
+      }
+      // nb: ownership of the D3D objects moved to the Tex2Ds, only free the allocation
+      HeapFree(GetProcessHeap(), 0, src);
+
+      img->anim = anim;
+    }
+
+    // nb: get a texture pointer from the pool
+    R_Handle handle = {0};
+    if(res.anim)
+    {
+      handle = img->anim->frames[0];
+    }
+    else
+    {
+      R_Tex2D *texture = r_get_first_free_tex2d();
+      texture->width   = res.width;
+      texture->height  = res.height;
+      texture->texture = res.texture;
+      texture->view    = res.view;
+      handle = r_handle_from_tex2d(texture);
+    }
+
+    if(res.is_thumb)
+    {
+      img->thumb = handle;
+      img->thumb_loaded = 1;
+      img->thumb_processing = 0;
+      img->thumb_size = (Vec2){(f32)res.width, (f32)res.height};
+
+      // nb: the thumbnail also tells the real size, so the camera can be fitted (and the
+      // thumbnail shown as a placeholder) before the full image is decoded
+      if(img->size.x == 0.0f && res.source_width > 0)
+      {
+        img->size = (Vec2){(f32)res.source_width, (f32)res.source_height};
+        if(view_state->image_idx == idx)
+        {
+          view_reset_image();
+        }
+      }
+      continue;
+    }
+
     img->texture = handle;
     img->is_loaded = 1;
     img->is_processing = 0;
-    img->size = (Vec2){(f32)res.width, (f32)res.height};
-    
-    
-    // NOTE(nb): We need this to set the canvas on the first load.
+
+    // nb: keep the size from the thumbnail if the decode failed
+    Vec2 old_size = img->size;
+    if(res.width > 0)
+    {
+      img->size = (Vec2){(f32)res.width, (f32)res.height};
+    }
+
     if(view_state->image_idx == idx)
     {
-      view_reset_image();
+      // nb: usually the placeholder already fitted the camera to this size, and refitting
+      // would undo zooming done in the meantime. Only refit if the size is new or differs
+      // (e.g. a GIF whose first frame is smaller than its canvas).
+      if(old_size.x != img->size.x || old_size.y != img->size.y)
+      {
+        view_reset_image();
+      }
+      view_state->anim_start_qpc = view_now_qpc(); // nb: play from the first frame once it shows up
     }
-    
-    queue->head++;
   }
-  LeaveCriticalSection(&queue->critical_section);
+
+  // nb: a thumbnail or neighbor may be on screen, redraw once for the whole batch
+  if(applied)
+  {
+    r_request_frame();
+  }
+  return applied;
 }
 #endif
-
 
 ////////////////////////////////
 internal void
@@ -224,16 +142,18 @@ view_init(Arena *arena)
                         (void**)&view_state->wic_factory);
   
 #if THREADING_ENABLED
-  view_init_threads(arena);
+  // nb: room for the current image and all of its neighbors
+  Assert(LOADER_QUEUE_CAPACITY > VIEW_NEIGHBOR_COUNT * 2 + 1);
+  loader_init(arena, r_state->device);
 #endif
 }
 
 internal void
-view_destroy()
+view_destroy(void)
 {
-  
+
 #if THREADING_ENABLED
-  view_destroy_threads();
+  loader_destroy();
 #endif
   
   SafeRelease(view_state->wic_factory);
@@ -243,34 +163,118 @@ view_destroy()
   {
     if(view_state->images[idx].is_loaded == 1)
     {
-      r_tex2d_release(view_state->images[idx].texture);
+      view_release_image_textures(&view_state->images[idx]);
+    }
+    if(view_state->images[idx].thumb_loaded == 1)
+    {
+      r_tex2d_release(view_state->images[idx].thumb);
     }
   }
-  
+
   arena_release(view_state->dir_arena);
 }
 
-internal void
-view_draw()
+// nb: the full image (or GIF frame) once it's on the GPU
+internal b32
+view_image_is_ready(View_Image *img)
 {
-  View_Image *img = view_get_current_image();
-  if(img)
+  if(!img->is_loaded)
   {
-    //- nb: draw the image centered
-    r_draw_quad(view_state->current_offset.x, view_state->current_offset.y,
-                view_state->current_size.x, view_state->current_size.y,
-                0, 0, 65535, 65535, 0xffffffff, img->texture);
-#if 0    
-    // constant buffer approach, probably way less efficient
-    r_set_transform(view_state->offset.x, view_state->offset.y, view_state->scale, view_state->scale);
-    r_draw_texture(view_state->current_image->texture, 0, 0);
-    r_set_transform(0, 0, 1, 1);
-#endif
+    return 0;
   }
+  R_Handle texture = img->anim ? img->anim->frames[0] : img->texture;
+  return r_tex2d_from_handle(texture)->view != NULL; // nb: NULL if the texture couldn't be created
+}
+
+// nb: the texture view_draw() shows right now: the current GIF frame for animations, or the
+// thumbnail stretched to size while the full image is still loading
+internal R_Handle
+view_current_texture(b32 *out_is_placeholder)
+{
+  R_Handle texture = {0};
+  b32 is_placeholder = 0;
+  View_Image *img = view_get_current_image();
+  if(img && view_image_is_ready(img))
+  {
+    texture = img->texture;
+    if(img->anim)
+    {
+      texture = img->anim->frames[view_anim_frame(img->anim, NULL)];
+    }
+  }
+  else if(img && img->thumb_loaded)
+  {
+    texture = img->thumb;
+    is_placeholder = 1;
+  }
+  if(out_is_placeholder)
+  {
+    *out_is_placeholder = is_placeholder;
+  }
+  return texture;
 }
 
 internal b32
-view_animate(double dt)
+view_frame_due(void)
+{
+  R_Handle current = view_current_texture(NULL);
+  return current.U64[0] != view_state->last_drawn_texture.U64[0];
+}
+
+internal void
+view_draw(void)
+{
+  b32 is_placeholder = 0;
+  R_Handle texture = view_current_texture(&is_placeholder);
+  view_state->last_drawn_texture = texture;
+  if(view_get_current_image())
+  {
+    //- nb: draw the image centered. A stretched thumbnail would look blocky with the default
+    // sampler (nearest when enlarging), so the placeholder always uses linear filtering.
+    R_SamplerKind sampler = is_placeholder ? R_SamplerKind_Linear : r_state->sampler_kind;
+    r_draw_quad_sampled(view_state->current_offset.x, view_state->current_offset.y,
+                        view_state->current_size.x, view_state->current_size.y,
+                        0, 0, 65535, 65535, 0xffffffff, texture, sampler);
+  }
+}
+
+// nb: which frame to show now, based on wall-clock time since the image started playing.
+// Not driven by the frame dt, since that is reset after the main loop idles.
+internal u32
+view_anim_frame(View_Anim *anim, u32 *out_ms_until_next)
+{
+  LARGE_INTEGER freq;
+  QueryPerformanceFrequency(&freq);
+  f64 elapsed_ms = (f64)(view_now_qpc() - view_state->anim_start_qpc) * 1000.0 / (f64)freq.QuadPart;
+  u32 t = (u32)fmod(elapsed_ms, (f64)anim->total_ms);
+
+  u32 idx = 0;
+  while(idx + 1 < anim->frame_count && t >= anim->frame_end_ms[idx])
+  {
+    idx += 1;
+  }
+  if(out_ms_until_next)
+  {
+    *out_ms_until_next = anim->frame_end_ms[idx] - t;
+  }
+  return idx;
+}
+
+internal u32
+view_ms_until_redraw()
+{
+  u32 result = INFINITE;
+  View_Image *img = view_get_current_image();
+  if(img && img->anim)
+  {
+    view_anim_frame(img->anim, &result);
+    result = Max(result, 1);
+  }
+  return result;
+}
+
+internal b32
+view_animate(f64 dt)
 {
   b32 need_redraw = 1;
   
@@ -282,22 +286,20 @@ view_animate(double dt)
   Vec2 size_err   = vec2_sub(view_state->target_size,   view_state->current_size);
   Vec2 offset_err = vec2_sub(view_state->target_offset, view_state->current_offset);
   
-  // TODO(nb): these get stuck on high zoom levels due to some float math issues,
-  // resulting in is_animating not getting toggled off
-  
   // nb: step vectors forward
   view_state->current_size   = vec2_add(view_state->current_size,   vec2_scale(size_err, blend));
   view_state->current_offset = vec2_add(view_state->current_offset, vec2_scale(offset_err, blend));
-  
+
   // nb: settling check
   f32 size_dist_sq   = vec2_dot(size_err, size_err);
   f32 offset_dist_sq = vec2_dot(offset_err, offset_err);
-  
-  if(size_dist_sq < 0.01f && offset_dist_sq < 0.01f)
+
+  // nb: settle within half a pixel, anything smaller isn't visible
+  if(size_dist_sq < 0.25f && offset_dist_sq < 0.25f)
   {
     view_state->current_size   = view_state->target_size;
     view_state->current_offset = view_state->target_offset;
-    
+
     view_state->is_animating = 0; 
     need_redraw = 0;
   }
@@ -313,9 +315,8 @@ view_reset_image()
   {
     return;
   }
-  // TODO(nb): re-center on window size change
-  
-  const iVec2 win_size = (iVec2){r_state->width, r_state->height};
+  // nb: fit into the area not covered by other UI
+  const iVec2 win_size = (iVec2){r_state->width, Max((i32)r_state->height - (i32)view_state->bottom_inset, 1)};
   const iVec2 img_size = (iVec2){(u32)img->size.x, (u32)img->size.y};
   
   f32 scale_factor = Min(((f32)win_size.x / (f32)img_size.x), ((f32)win_size.y / (f32)img_size.y));
@@ -348,7 +349,12 @@ view_reset_image()
   //- nb: center the image in the window (floored to avoid sub-pixel blurring)
   view_state->target_offset.y = floorf((win_size.y  - view_state->target_size.y) * 0.5f);
   view_state->target_offset.x = floorf((win_size.x  - view_state->target_size.x) * 0.5f);
-  //view_state->current_size = view_state->target_size;
+
+  //- nb: nothing displayed yet (first load), grow out of the window center instead of (0,0)
+  if(view_state->current_size.x == 0.0f || view_state->current_size.y == 0.0f)
+  {
+    view_state->current_offset = vec2_add(view_state->target_offset, vec2_scale(view_state->target_size, 0.5f));
+  }
   view_state->is_animating = 1;
 }
 
@@ -359,8 +365,7 @@ view_load_image(u32 idx)
   if(img->is_loaded == 0 && img->is_processing == 0)
   {
 #if THREADING_ENABLED
-    b32 pushed = view_push_work(view_state->thread_context->work_queue, idx, img->filename, 0);
-    if(pushed)
+    if(loader_push_image(idx, img->filename))
     {
       img->is_processing = 1;
     }
@@ -368,11 +373,14 @@ view_load_image(u32 idx)
     Temp temp = scratch_begin();
     u32 width;
     u32 height;
-    void *pixels = view_load_file(temp.arena, 
-                                  view_state->wic_factory, 
+    void *pixels = decode_image(temp.arena,
+                                  view_state->wic_factory,
                                   img->filename,
+                                  0,
                                   &width,
-                                  &height);
+                                  &height,
+                                  NULL,
+                                  NULL);
     // TODO(nb): don't rely on this arena
     R_Handle texture = r_tex2d_alloc(width, height, pixels);
     temp_end(temp);
@@ -391,41 +399,30 @@ view_unload_image(u32 idx)
   View_Image *img = &view_state->images[idx];
   if(img->is_loaded == 1)
   {
-    r_tex2d_release(img->texture);
+    view_release_image_textures(img);
     img->texture = (R_Handle){0};
     img->is_loaded = 0;
     img->is_processing = 0;
   }
 }
 
-internal String8
-view_strip_to_directory(String8 str)
+// nb: releases the full image (every frame and the View_Anim for animations), not the thumbnail
+internal void
+view_release_image_textures(View_Image *img)
 {
-  String8 result = str;
-  
-  if(str.size > 0)
+  if(img->anim)
   {
-    Temp temp = scratch_begin();
-    String16 arg16 = str16_from_8(temp.arena, str);
-    DWORD attribs = GetFileAttributesW((WCHAR *)arg16.str);
-    
-    // Check if the path exists AND is NOT a directory
-    if (attribs != INVALID_FILE_ATTRIBUTES && !(attribs & FILE_ATTRIBUTE_DIRECTORY))
+    for(u32 i = 0; i < img->anim->frame_count; i += 1)
     {
-      // It's a file: strip the trailing filename to get the directory
-      result = str8_strip_to_last_slash(str);
-      
-      // Clean up any trailing slash left behind (e.g. "C:/dir/" -> "C:/dir")
-      if (result.size > 1 && (result.str[result.size - 1] == '/' || result.str[result.size - 1] == '\\'))
-      {
-        result.size -= 1;
-      }
+      r_tex2d_release(img->anim->frames[i]);
     }
-    
-    scratch_end(temp);
+    HeapFree(GetProcessHeap(), 0, img->anim);
+    img->anim = NULL;
   }
-  
-  return result;
+  else
+  {
+    r_tex2d_release(img->texture);
+  }
 }
 
 internal void
@@ -459,7 +456,7 @@ view_parse_argv(Arena *arena, String8 str)
     // nb: path is a file
     String8 dir_path = str8_strip_to_last_slash(str);
     view_get_images_in_directory(arena, dir_path);
-    u32 idx;
+    u32 idx = 0;
     view_get_idx_from_filename(str, &idx);
     view_set_image(idx);
   }
@@ -507,19 +504,23 @@ view_get_images_in_directory(Arena *arena, String8 path)
     return;
   }
   
-  // TODO(nb): We need to properly sync the threads to make sure
-  // directory switching can not take place while threads are busy
-  // loading pictures from the now previous directory.
-  // 1. clear/free old data
-  // 2. wait for threads
-  // 3. load new stuff below
-  
+#if THREADING_ENABLED
+  // nb: invalidate queued and in-flight work for the old folder. Must happen before
+  // dir_arena is cleared, since workers copy filenames from it.
+  loader_new_generation();
+#endif
+  view_state->dir_serial += 1;
+
   //- nb: free old data
   for(u32 idx = 0; idx < view_state->image_count; idx += 1)
   {
     if(view_state->images[idx].is_loaded == 1)
     {
-      r_tex2d_release(view_state->images[idx].texture);
+      view_release_image_textures(&view_state->images[idx]);
+    }
+    if(view_state->images[idx].thumb_loaded == 1)
+    {
+      r_tex2d_release(view_state->images[idx].thumb);
     }
   }
   arena_clear(arena);
@@ -600,67 +601,6 @@ view_get_idx_from_filename(String8 filename, u32 *idx)
   return found;
 }
 
-internal void *
-view_load_file(Arena *arena, IWICImagingFactory *factory, String8 filename, u32 *out_width, u32 *out_height)
-{
-  String16 str16 = str16_from_8(arena, filename);
-  
-  // nb: create decoder
-  IWICBitmapDecoder *decoder;
-  HRESULT hr = factory->lpVtbl->CreateDecoderFromFilename(factory,
-                                                          str16.str, 
-                                                          NULL, 
-                                                          GENERIC_READ, 
-                                                          WICDecodeMetadataCacheOnDemand, 
-                                                          &decoder);
-  if(FAILED(hr))
-  {
-    return NULL;
-  }
-  
-  // nb: get the first frame
-  IWICBitmapFrameDecode *frame;
-  decoder->lpVtbl->GetFrame(decoder, 0, &frame);
-  
-  // nb: convert to RGBA
-  IWICFormatConverter *converter;
-  factory->lpVtbl->CreateFormatConverter(factory, &converter);
-  converter->lpVtbl->Initialize(converter,
-                                (IWICBitmapSource*)frame,
-                                &GUID_WICPixelFormat32bppRGBA,
-                                WICBitmapDitherTypeNone,
-                                NULL,
-                                0.0f,
-                                WICBitmapPaletteTypeCustom);
-  
-  // nb: copy pixels to buffer
-  u32 width; 
-  u32 height;
-  converter->lpVtbl->GetSize(converter, &width, &height);
-  
-  UINT stride = width * 4; // 4 bytes per pixel (RGBA)
-  UINT buffer_size = stride * height;
-  
-  void *pixels = arena_push(arena, buffer_size);
-  converter->lpVtbl->CopyPixels(converter, 
-                                NULL,
-                                stride, 
-                                buffer_size, 
-                                (BYTE*)pixels);
-  if(out_width)
-  {
-    *out_width = width;
-  }
-  if(out_height)
-  {
-    *out_height = height;
-  }
-  converter->lpVtbl->Release(converter);
-  frame->lpVtbl->Release(frame);
-  decoder->lpVtbl->Release(decoder);
-  return pixels;
-}
-
 internal void
 view_set_image(u32 idx)
 {
@@ -674,60 +614,23 @@ view_set_image(u32 idx)
     idx = 0;
   }
   
-  u32 prev_idx = view_state->image_idx;
-  
   view_state->image_idx = idx;
+  view_state->anim_start_qpc = view_now_qpc();
   view_load_image(idx);
-  
+
   ////////////////////////////////
-  //- nb: Evict images 
-  // Unload images that are enough away to be of interest.
-  
-  // nb: clean up left side: [0, idx - VIEW_KEEP_COUNT)
-  if(idx > VIEW_KEEP_COUNT)
+  //- nb: Evict images
+  // Unload every full image outside the keep window. A full scan rather than sweeping the
+  // range we moved through, so jumps in any direction (e.g. from the strip) can't leave
+  // anything behind. O(image_count), which is nothing next to decoding one image.
+  for(u32 i = 0; i < view_state->image_count; i += 1)
   {
-    u32 evict_end = idx - VIEW_KEEP_COUNT;
-    
-    // nb: determine how far back we need to sweep
-    u32 evict_start;
-    if(prev_idx > VIEW_KEEP_COUNT && prev_idx - VIEW_KEEP_COUNT < evict_end)
-    {
-      evict_start = prev_idx - VIEW_KEEP_COUNT;
-    }
-    else
-    {
-      if(evict_end > VIEW_NEIGHBOR_COUNT)
-      {
-        evict_start = evict_end - VIEW_KEEP_COUNT;
-      }
-      else
-      {
-        evict_start = 0;
-      }
-    }
-    
-    for (u32 i = evict_start; i < evict_end; i++)
+    if(!view_is_in_keep_window(i))
     {
       view_unload_image(i);
     }
   }
-  
-  // nb: clean up right side: (idx + VIEW_KEEP_COUNT, image_count)
-  u32 evict_right_start = idx + VIEW_KEEP_COUNT + 1;
-  if(evict_right_start < view_state->image_count)
-  {
-    u32 evict_right_end = evict_right_start + VIEW_NEIGHBOR_COUNT + 1;
-    if(evict_right_end > view_state->image_count)
-    {
-      evict_right_end = view_state->image_count;
-    }
-    
-    for(u32 i = evict_right_start; i < evict_right_end; i++)
-    {
-      view_unload_image(i);
-    }
-  }
-  
+
   ////////////////////////////////
   //- nb: Load images
   // Load the current index as well as neighboring images.
@@ -751,28 +654,31 @@ view_set_image(u32 idx)
   {
     view_load_image(neighbor_idx);
   }
-  
-  // NOTE(nb): we need to reset on every image swap but the first. As it stands, the main thread
-  // also calls view_reset() in view_poll_result because by the time this current
-  // function is called on program launch, threads have not been polled yet,
-  // so the program isn't aware of the image dimensions.
-  if(view_state->images[idx].is_loaded)
+
+  // NOTE(nb): fit the camera as soon as the size is known. That's now if the image or its
+  // thumbnail has been loaded before, otherwise view_poll_results() does it once the first
+  // of the two arrives.
+  if(view_state->images[idx].size.x > 0.0f)
   {
     view_reset_image();
   }
 }
 
-internal iVec2
-view_get_image_size(View_Image *img)
+// nb: full images further than VIEW_KEEP_COUNT from the current one get unloaded. The gap
+// between VIEW_NEIGHBOR_COUNT (loaded) and VIEW_KEEP_COUNT (kept) means stepping back and
+// forth doesn't reload anything.
+internal b32
+view_is_in_keep_window(u32 idx)
 {
-  R_Tex2D *tex2d = r_tex2d_from_handle(img->texture);
-  return (iVec2){tex2d->width, tex2d->height};
+  u32 current  = view_state->image_idx;
+  u32 distance = (idx > current) ? (idx - current) : (current - idx);
+  return distance <= VIEW_KEEP_COUNT;
 }
 
 internal View_Image *
 view_get_current_image()
 {
-  if(view_state->images)
+  if(view_state->image_idx < view_state->image_count)
   {
     return &view_state->images[view_state->image_idx];
   }
@@ -829,7 +735,22 @@ view_zoom(i16 delta, iVec2 mouse_pos)
   // nb: get zoom factor
   const f32 zoom_step = 1.30f;
   f32 zoom_factor = (delta > 0) ? zoom_step : (1.0f / zoom_step);
-  
+
+  // nb: clamp zoom. Unbounded, the size grows exponentially until floats can't
+  // represent sub-pixel steps and the animation never settles.
+  View_Image *img = view_get_current_image();
+  if(img->size.x > 0.0f)
+  {
+    f32 scale     = view_state->target_size.x / img->size.x;
+    f32 min_scale = Min(VIEW_MIN_ZOOM_PX / Max(img->size.x, img->size.y), 1.0f);
+    f32 new_scale = Clamp(min_scale, scale * zoom_factor, VIEW_MAX_ZOOM);
+    zoom_factor   = new_scale / scale;
+  }
+  if(zoom_factor == 1.0f)
+  {
+    return;
+  }
+
   Vec2 new_target_size;
   new_target_size.x = view_state->target_size.x * zoom_factor;
   new_target_size.y = view_state->target_size.y * zoom_factor;
@@ -846,8 +767,17 @@ view_zoom(i16 delta, iVec2 mouse_pos)
 }
 
 internal void
-view_pan(Vec2 vel)
+view_pan(Vec2 delta, b32 animate)
 {
-  view_state->target_offset = vec2_add(view_state->target_offset, vel);
-  view_state->is_animating = 1;
+  view_state->target_offset = vec2_add(view_state->target_offset, delta);
+  if(animate)
+  {
+    view_state->is_animating = 1;
+  }
+  else
+  {
+    // nb: follow the target exactly, e.g. the image sticks to the cursor while dragging
+    view_state->current_offset = vec2_add(view_state->current_offset, delta);
+  }
+  r_request_frame();
 }

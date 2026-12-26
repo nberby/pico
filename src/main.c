@@ -1,9 +1,8 @@
 #define WIN32_LEAN_AND_MEAN
 
-/* TODO(nb): 
+/* TODO(nb):
 
 2. Fallback font
-3. MsgWaitForMultipleObjects
 
 */
 
@@ -23,10 +22,10 @@
 #include "util/stringutil.c"
 
 
-global int test_mode = 0;
 global u64 glyph_counter = 0;
-global u64 draw_call_counter = 0;
-#define CUSTOM_TITLE_BAR 0
+global u64 draw_call_counter = 0;    // nb: DrawInstanced calls in the frame being built, reset every frame
+global u64 draw_calls_last_frame = 0; // nb: draw_call_counter of the last presented frame, for display
+global u64 present_counter = 0; // nb: total frames presented, to check on-demand rendering
 
 
 ////////////////////////////////
@@ -86,30 +85,26 @@ scratch_end(Temp temp)
 //~ nb: Module includes
 #include "render.c"
 #include "font.c"
+#include "decode.c"
+#include "loader.c"
 #include "view.c"
+#include "ui.c"
 
-// TODO(nb): Get rid of this, or streamline it
-internal void
-debug_draw_arena_stat(Arena *arena, F_FontInstance *instance, Arena *arena_to_see, char *label, f32 x, f32 y, u32 color)
+// nb: anything still moving that needs another frame right away
+internal b32
+app_is_animating(void)
 {
-  ArenaStats stats = arena_get_stats(arena_to_see);
-  
-  char buffer[256];
-  int len = 0;
-  if (stats.blocks > 1)
+  return view_state->is_animating || ui_is_animating();
+}
+
+// nb: resize the swapchain, and re-fit the image and strip to the new window size
+internal void
+window_size_changed(u32 width, u32 height)
+{
+  if(r_window_size_changed(width, height))
   {
-    len = sprintf_s(buffer, sizeof(buffer), "%s: %.1f MB (%llu bytes) / %llu MB (%u blocks)", 
-                    label, (f32)stats.used / 1024/1024, stats.used, stats.reserved / 1024/1024, stats.blocks);
-  }
-  else
-  {
-    len = sprintf_s(buffer, sizeof(buffer), "%s: %.1f MB (%llu bytes) / %llu MB", 
-                    label, (f32)stats.used / 1024/1024, stats.used, stats.reserved / 1024/1024);
-  }
-  
-  if (len > 0)
-  {
-    f_draw_string(arena, instance, (String8){ buffer, (u64)len }, x, y, color);
+    view_reset_image();
+    ui_strip_center_on_current();
   }
 }
 
@@ -123,10 +118,31 @@ LRESULT CALLBACK WndProc(HWND hwnd,
   static u8 in_sizemove = 0;
   static u8 minimized = 0;
   static u8 in_suspend = 0;
-  
+  static b32 tracking_mouse_leave = 0;
+
+  //- nb: these (may) change what is on screen, so draw one frame. Mouse moves don't: they
+  // only update the hover state, and ui_update() decides whether that needs a frame.
   switch(message)
   {
-    
+    case WM_PAINT:
+    case WM_KEYDOWN:
+    case WM_LBUTTONDOWN:
+    case WM_LBUTTONUP:
+    case WM_MOUSEWHEEL:
+    case WM_SIZE:
+    case WM_EXITSIZEMOVE:
+    {
+      if(r_state)
+      {
+        r_request_frame();
+      }
+    }
+    break;
+  }
+
+  switch(message)
+  {
+
     //- nb: paint
     case WM_PAINT:
     {
@@ -146,7 +162,7 @@ LRESULT CALLBACK WndProc(HWND hwnd,
       }
       else if(wParam == VK_SPACE)
       {
-        test_mode = !test_mode;
+        ui_state->show_debug = !ui_state->show_debug;
       }
       else if(wParam == VK_RIGHT)
       {
@@ -200,27 +216,36 @@ LRESULT CALLBACK WndProc(HWND hwnd,
       
       else if(wParam == 'L')
       {
-        r_state->context->lpVtbl->PSSetSamplers(r_state->context, 0, 1, &r_state->linear_sampler);
+        r_set_sampler(R_SamplerKind_Linear);
       }
       else if(wParam == 'P')
       {
-        r_state->context->lpVtbl->PSSetSamplers(r_state->context, 0, 1, &r_state->point_sampler);
+        r_set_sampler(R_SamplerKind_Point);
+      }
+      else if(wParam == 'M')
+      {
+        // nb: the default, mipmapped
+        r_set_sampler(R_SamplerKind_Mip);
+      }
+      else if(wParam == 'I')
+      {
+        ui_state->show_info = !ui_state->show_info;
       }
       else if(wParam == 'W')
       {
-        view_pan((Vec2){0, 100.0});
+        view_pan((Vec2){0, 100.0}, 1);
       }
       else if(wParam == 'A')
       {
-        view_pan((Vec2){100.0, 0});
+        view_pan((Vec2){100.0, 0}, 1);
       }
       else if(wParam == 'S')
       {
-        view_pan((Vec2){0, -100.0});
+        view_pan((Vec2){0, -100.0}, 1);
       }
       else if(wParam == 'D')
       {
-        view_pan((Vec2){-100.0, 0});
+        view_pan((Vec2){-100.0, 0}, 1);
       }
       
     }
@@ -231,11 +256,16 @@ LRESULT CALLBACK WndProc(HWND hwnd,
     local_persist iVec2 pan_pos = {0};
     case WM_LBUTTONDOWN:
     {
-      pan_pos = (iVec2) 
+      pan_pos = (iVec2)
       {
-        GET_X_LPARAM(lParam), 
+        GET_X_LPARAM(lParam),
         GET_Y_LPARAM(lParam)
       };
+      if(ui_strip_contains(pan_pos))
+      {
+        ui_strip_click(pan_pos);
+        break;
+      }
       is_panning = 1;
       SetCapture(hwnd);
     }
@@ -261,37 +291,67 @@ LRESULT CALLBACK WndProc(HWND hwnd,
         mouse_pt.x,
         mouse_pt.y
       };
-      view_zoom(delta, pos);
+      if(ui_strip_contains(pos))
+      {
+        ui_strip_scroll(delta);
+      }
+      else
+      {
+        view_zoom(delta, pos);
+      }
     }
     break;
     
     //- nb: mouse move
     case WM_MOUSEMOVE:
     {
+      iVec2 current_pos =
+      {
+        GET_X_LPARAM(lParam),
+        GET_Y_LPARAM(lParam)
+      };
+      ui_mouse_move(current_pos);
+
+      // nb: ask for a WM_MOUSELEAVE, so hover clears when the cursor leaves the window
+      if(!tracking_mouse_leave)
+      {
+        TRACKMOUSEEVENT tme = {sizeof(tme), TME_LEAVE, hwnd, 0};
+        tracking_mouse_leave = TrackMouseEvent(&tme);
+      }
+
       if (is_panning)
       {
-        iVec2 current_pos =
+        Vec2 delta =
         {
-          GET_X_LPARAM(lParam),
-          GET_Y_LPARAM(lParam)
+          (f32)(current_pos.x - pan_pos.x),
+          (f32)(current_pos.y - pan_pos.y)
         };
-        
-        iVec2 delta = 
-        {
-          current_pos.x - pan_pos.x,
-          current_pos.y - pan_pos.y
-        };
-        
-        view_state->current_offset.x += (f32)delta.x;
-        view_state->current_offset.y += (f32)delta.y;
-        view_state->target_offset.x += (f32)delta.x;
-        view_state->target_offset.y += (f32)delta.y;
-        
-        
+        view_pan(delta, 0); // nb: requests a frame
         pan_pos = current_pos;
       }
     }
     break;
+
+    case WM_MOUSELEAVE:
+    {
+      tracking_mouse_leave = 0;
+      ui_mouse_leave();
+    }
+    break;
+
+    case WM_SETCURSOR:
+    {
+      if(LOWORD(lParam) == HTCLIENT)
+      {
+        POINT mouse_pt;
+        GetCursorPos(&mouse_pt);
+        ScreenToClient(hwnd, &mouse_pt);
+        b32 hand = ui_wants_hand_cursor((iVec2){mouse_pt.x, mouse_pt.y});
+        SetCursor(LoadCursor(NULL, hand ? IDC_HAND : IDC_ARROW));
+        return TRUE;
+      }
+      return DefWindowProc(hwnd, message, wParam, lParam);
+    }
     
     //- nb: resize
     case WM_SIZE:
@@ -311,7 +371,7 @@ LRESULT CALLBACK WndProc(HWND hwnd,
       }
       else if(!in_sizemove)
       {
-        r_window_size_changed(LOWORD(lParam), HIWORD(lParam));
+        window_size_changed(LOWORD(lParam), HIWORD(lParam));
       }
     }
     break;
@@ -329,7 +389,7 @@ LRESULT CALLBACK WndProc(HWND hwnd,
       in_sizemove = 0;
       RECT rc;
       GetClientRect(hwnd, &rc);
-      r_window_size_changed(rc.right - rc.left, rc.bottom - rc.top);
+      window_size_changed(rc.right - rc.left, rc.bottom - rc.top);
     }
     break;
     
@@ -351,66 +411,6 @@ LRESULT CALLBACK WndProc(HWND hwnd,
       }
     }
     break;
-    
-#if CUSTOM_TITLE_BAR
-    case WM_NCCALCSIZE:
-    {
-      if(wParam == TRUE)
-      {
-        // nb: suppress non-client area calculation to extend client area into frame
-        return 0;
-      }
-    }
-    break;
-    
-    //- nb: custom title bar
-    case WM_NCHITTEST:
-    {
-      POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
-      
-      RECT rect;
-      GetWindowRect(hwnd, &rect);
-      
-      // nb: tweak these?
-      const i32 border_width    = 6;
-      const i32 titlebar_height = 32; 
-      
-      // nb: check border
-      b32 check_top    = pt.y >= rect.top   && pt.y < rect.top + border_width;
-      b32 check_bottom = pt.y < rect.bottom && pt.y >= rect.bottom - border_width;
-      b32 check_left   = pt.x >= rect.left  && pt.x < rect.left + border_width;
-      b32 check_right  = pt.x < rect.right  && pt.x >= rect.right - border_width;
-      if(check_top && check_left)     return HTTOPLEFT;
-      if(check_top && check_right)    return HTTOPRIGHT;
-      if(check_bottom && check_left)  return HTBOTTOMLEFT;
-      if(check_bottom && check_right) return HTBOTTOMRIGHT;
-      if(check_top)                   return HTTOP;
-      if(check_bottom)                return HTBOTTOM;
-      if(check_left)                  return HTLEFT;
-      if(check_right)                 return HTRIGHT;
-      
-      // nb: get client coordinates
-      ScreenToClient(hwnd, &pt);
-      
-      if(pt.y < titlebar_height)
-      {
-        
-#if 0
-        // nb: If hovering over custom title bar buttons, send the inputs through
-        if(check_for_ui_buttons(pt)) 
-        {
-          return HTCLIENT;
-        }
-#endif
-        // nb: title bar areas
-        return HTCAPTION;
-      }
-      
-      // nb: standard client area
-      return HTCLIENT;
-    }
-    break;
-#endif
     
     //- nb: destroy
     case WM_DESTROY:
@@ -474,29 +474,22 @@ int WINAPI wWinMain(HINSTANCE hInstance,
                                hInstance,
                                NULL);
     
-#if !CUSTOM_TITLE_BAR
     // nb: dwmapi custom border color
-    COLORREF border_color = RGB(20, 20, 20); 
+    COLORREF border_color = RGB(20, 20, 20);
     DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, &border_color, sizeof(border_color));
-#endif
     ////////////////////////////////
     
     //- nb: subsystem inits
     r_init(arena);
     f_init(arena);
     view_init(arena);
+    ui_init(arena);
     ////////////////////////////////
     r_set_window(hwnd, 976, 680);
     
     // NOTE(nb): ShowWindow() issues a WM_SIZE event, which will create size dependant resources for us.
-    // NOTE(nb): The r_window_size_changed() function will check if the new area is equal to the old area.
-    // When Windows adds the title bar and its border, it needs to re-calculate the client area to exclude
-    // the added borders. When intercepting the WM_NCCALCSIZE event, this re-calculation does not take place.
-    // Because of this, the initial call to r_window_size_changed() will _not_ create size dependent resources,
-    // so we need to do this manually.
-#if CUSTOM_TITLE_BAR
-    r_create_window_size_dependent_resources();
-#endif
+    // The 976x680 passed above is the outer window size, so the client area is smaller and
+    // r_window_size_changed() always sees a difference here.
     ShowWindow(hwnd, nCmdShow);
   }
   ////////////////////////////////
@@ -533,16 +526,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
     view_get_images_in_directory(view_state->dir_arena, directory);
     view_set_image(0);
   }
-  
-  //- nb: font stuff
-  F_FontFace *consolas = f_get_or_load_font_face(arena, String("Consolas"), DWRITE_FONT_WEIGHT_REGULAR, DWRITE_FONT_STYLE_NORMAL);
-  F_FontFace *meiryo = f_get_or_load_font_face(arena, String("Meiryo"), 0, 0);
-  
-  F_FontInstance *consolas12 = f_get_or_load_font_instance(arena, consolas, 12);
-  F_FontInstance *consolas20 = f_get_or_load_font_instance(arena, consolas, 20);
-  F_FontInstance *meiryo20 = f_get_or_load_font_instance(arena, meiryo, 20);
-  
-  
+
   b32 should_quit = 0;
   ////////////////////////////////
   //- nb: message loop
@@ -569,116 +553,46 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       
       QueryPerformanceCounter(&p_frame_start);
       ////////////////////////////////
-      arena_clear(frame_arena);
-      r_begin_frame(frame_arena);
-      f_frame();
-      view_animate(p_delta);
-      view_draw();
-      
-      //- nb: draw scrollbar
-      {
-        if(view_state->image_count > 0)
-        {
-          f32 step        = (f32)r_state->width / view_state->image_count;
-          f32 start_point = (f32)(view_state->image_idx) * step;
-          if(view_state->image_idx + 1 != view_state->image_count)
-          {
-            r_draw_quad(start_point,         (f32)r_state->height - 10,
-                        (f32)r_state->width, (f32)r_state->height,
-                        127, 127, 127, 127, 0xff202020,
-                        f_state->atlas->texture);
-          }
-        }
-      }
-      
+      //- nb: update. Cheap CPU work that runs every time around, and requests a frame
+      // (r_request_frame()) only when something visible changed.
+      // nb: an animation that settles this update still needs its last frame drawn
+      b32 was_animating = app_is_animating();
 #if THREADING_ENABLED
-      view_poll_result(view_state->thread_context->result_queue);
+      // nb: apply finished loads, before ui_update() so it can queue more thumbnails
+      // as soon as slots free up
+      view_poll_results();
 #endif
-      if(view_state->image_count == 0)
+      view_animate(p_delta);
+      ui_update(p_delta);
+      if(view_frame_due())
       {
-        f_draw_string_fallback(arena, String("No images found in directory"), 0, 0, 0xffffffff);
+        r_request_frame();
       }
-      
-      //- nb: Debug/test mode
-      if(test_mode)
+
+      //- nb: draw, only when needed
+      if(r_state->frame_requested || was_animating || app_is_animating())
       {
-        f_draw_string(arena, meiryo20, String("日本語テストテキスト"), 400, 260, 0xffffffff);
-        f_draw_string(arena, consolas12, String("actually caching different fonts now"), 400, 300, 0xffffffff);
-        f_draw_string(arena, consolas20, String("actually caching different fonts now"), 400, 340, 0xffffffff);
-        
-        //- nb: draw strings of images in folder
-        {
-          u32 ih = 140;;
-          for(u32 idx = 0; idx < view_state->image_count; idx++)
-          {
-            View_Image img = view_state->images[idx];
-            f_draw_string_fallback(arena, img.filename, 0, (f32)ih, 0xffffffff);
-            
-            if(img.is_loaded != 0)
-            {
-              f_draw_string_fallback(arena, String("Loaded"), 100, (f32)ih, 0xff2f5fff);
-            }
-            ih+=20;
-          }
-          f_draw_string_fallback(arena, String("CURRENT"), 160, (f32)view_state->image_idx * 20 + 140, 0xff2f5fff);
-        }
-        
-        //- nb: draw font atlases
-        F_Atlas *atlas = f_state->atlas;
-        for(u32 idx = 0; atlas != NULL; idx++)
-        {
-          r_draw_quad((f32)(400 + idx * F_ATLAS_SIZE), 400, F_ATLAS_SIZE, F_ATLAS_SIZE, 0, 0, 65535, 65535, 0xffffffff, atlas->texture);
-          atlas = atlas->next;
-        }
-        
-        //- nb: draw frame time
-        {
-          if(view_state->is_animating)
-          {
-            f_draw_string_fallback(arena, String("Animating"), 700, 40, 0xff0000FF);
-          }
-          
-          char buff[128];
-          u32 len = sprintf_s(buff, 128, "frame time: %f", p_delta);
-          f_draw_string_fallback(arena, ((String8){buff, len}), 700, 60, 0xffffffff);
-          
-          len = sprintf_s(buff, 128, "fps: %.3f", current_fps);
-          f_draw_string_fallback(arena, ((String8){buff, len}), 700, 80, 0xffffffff);
-        }
-        
-        //- nb: draw arenas
-        {
-          f32 y = 20.0f;
-          f32 line_height = 20.0f;
-          u32 text_color = 0xffffffff;
-          debug_draw_arena_stat(arena, consolas12, arena,                "arena",  0, y, text_color); y += line_height;
-          debug_draw_arena_stat(arena, consolas12, frame_arena,          "frame_arena",  0, y, text_color); y += line_height;
-          debug_draw_arena_stat(arena, consolas12, view_state->dir_arena,"view_state->dir_arena",  0, y, text_color); y += line_height;
-          debug_draw_arena_stat(arena, consolas12, scratch_pool[0],      "scratch_pool[0]",        0, y, text_color); y += line_height;
-          debug_draw_arena_stat(arena, consolas12, scratch_pool[1],      "scratch_pool[1]",        0, y, text_color); y += line_height;}
-        
-        {
-          char buff[64];
-          u32 len = sprintf_s(buff, 64, "glyphs: %llu", glyph_counter);
-          f_draw_string_fallback(arena, (String8){buff, len}, 700, 100, 0xffffffff);
-          len = sprintf_s(buff, 64, "instances: %u", r_state->instance_count);
-          f_draw_string_fallback(arena, (String8){buff, len}, 700, 120, 0xffffffff);
-          len = sprintf_s(buff, 64, "draw calls: %llu", draw_call_counter);
-          f_draw_string_fallback(arena, (String8){buff, len}, 700, 140, 0xffffffff);
-          len = sprintf_s(buff, 64, "scratch used: %llu (%.1f MB)",scratch_used, (f32)scratch_used/1024/1024);
-          f_draw_string_fallback(arena, (String8){buff, len}, 700, 160, 0xffffffff);
-        }
+        arena_clear(frame_arena);
+        r_begin_frame(frame_arena);
+        f_frame();
+        view_draw();
+        ui_set_debug_stats(p_delta, current_fps, frame_arena);
+        ui_draw();
+        scratch_used = 0;
+        r_end_frame();
       }
-      
-      scratch_used = 0;
       ////////////////////////////////
-      r_end_frame();
-      ////////////////////////////////
-      
-      //- nb: calculate frame time
-      if(!view_state->is_animating)
+
+      //- nb: sleep until there is something to do: input, a finished load, or the next GIF frame
+      if(!app_is_animating())
       {
-        WaitMessage();
+        u32 wait_ms = view_ms_until_redraw(); // nb: INFINITE without a playing GIF
+#if THREADING_ENABLED
+        HANDLE loader_event = loader_wait_handle();
+        MsgWaitForMultipleObjects(1, &loader_event, FALSE, wait_ms, QS_ALLINPUT);
+#else
+        MsgWaitForMultipleObjects(0, NULL, FALSE, wait_ms, QS_ALLINPUT);
+#endif
         QueryPerformanceCounter(&p_frame_start);
         fps_frame_count   = 0;
         fps_counter_timer = 0.0;
@@ -690,7 +604,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
       {
         p_delta = 1.0 / 60.0;
       }
-      if(view_state->is_animating)
+      if(app_is_animating())
       {
         fps_frame_count++;
         fps_counter_timer += p_delta;

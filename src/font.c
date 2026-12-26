@@ -49,6 +49,36 @@ f_draw_string_fallback(Arena *arena, String8 string, f32 x, f32 y, u32 color)
   f_draw_string(arena, f_state->fallback_font_instance, string, x, y, color);
 }
 
+// nb: width in pixels as f_draw_string would advance, rasterizes glyphs it hasn't seen yet
+internal f32
+f_measure_string(Arena *arena, F_FontInstance *instance, String8 string)
+{
+  if(!instance)
+  {
+    instance = f_state->fallback_font_instance;
+  }
+
+  f32 width = 0.0f;
+  Temp temp = scratch_begin();
+  String32 codepoints = str32_from_8(temp.arena, string);
+  for(u64 i = 0; i < codepoints.size; i += 1)
+  {
+    width += (f32)f_get_or_insert_glyph(arena, instance, codepoints.str[i], 0)->glyph_metrics.advance;
+  }
+  scratch_end(temp);
+  return width;
+}
+
+// nb: distance between baselines, in pixels
+internal f32
+f_line_height(F_FontInstance *instance)
+{
+  DWRITE_FONT_METRICS metrics = {0};
+  IDWriteFontFace_GetMetrics(instance->font_face->dwrite_font_face, &metrics);
+  f32 font_size = (f32)instance->size * 96.0f / 72.0f;
+  return ceilf((f32)(metrics.ascent + metrics.descent + metrics.lineGap) * font_size / (f32)metrics.designUnitsPerEm);
+}
+
 // TODO(nb): CJK support
 internal void 
 f_init(Arena *arena)
@@ -195,7 +225,6 @@ f_destroy()
   
   ////////////////////////////////
   //- nb: Release atlas textures
-  r_tex2d_release(f_state->ascii_atlas);
   while(f_state->atlas != NULL)
   {
     r_tex2d_release(f_state->atlas->texture);
@@ -212,7 +241,7 @@ f_atlas_alloc(Arena *arena)
   F_Atlas *atlas = arena_push(arena, sizeof(F_Atlas));
   {
     atlas->next = NULL;
-    atlas->texture = r_tex2d_alloc(arena, F_ATLAS_SIZE, F_ATLAS_SIZE, 0);
+    atlas->texture = r_tex2d_alloc(F_ATLAS_SIZE, F_ATLAS_SIZE, 0);
     atlas->cpu_buffer = arena_push(arena, F_ATLAS_SIZE * F_ATLAS_SIZE * 4);
     atlas->shelf_x = 0;
     atlas->shelf_y = 0;
@@ -460,20 +489,6 @@ f_raster_glyph(Arena *arena, F_FontInstance *instance, F_GlyphNode *node)
   temp_end(temp);
 }
 
-internal void
-f_raster_glyphs(Arena *arena, F_FontInstance *instance, String8 string)
-{
-  Temp temp = scratch_begin();
-  String32 str32 = str32_from_8(temp.arena, string);
-  u64 i = 0;
-  while(i < str32.size)
-  {
-    f_get_or_insert_glyph(arena, instance, str32.str[i], NULL);
-    i++;
-  }
-  scratch_end(temp);
-}
-
 internal F_FontInstance *
 f_get_or_load_font_instance(Arena *arena, F_FontFace *face, u32 size)
 {
@@ -611,111 +626,3 @@ f_get_or_load_font_face(Arena *arena, String8 family_name, u32 weight, u32 style
   
   return &node->font_face;
 }
-
-// NOTE(nb): unused for now
-#if 0
-internal R_Handle
-f_raster_string(String8 string)
-{
-  R_Handle result = {0};
-  if(string.size == 0) 
-  {
-    return result;
-  }
-  
-  Temp temp = temp_begin(f_state->frame_arena);
-  String32 str32 = str32_from_8(temp.arena, string);
-  
-  u16 *glyph_indices = arena_push(temp.arena, str32.size * sizeof(u16));
-  IDWriteFontFace_GetGlyphIndices(f_state->font_face, str32.str, (u32)str32.size, glyph_indices);
-  
-  DWRITE_FONT_METRICS font_metrics = {0};
-  IDWriteFontFace_GetMetrics(f_state->font_face, &font_metrics);
-  
-  f32 scale   = F_FONT_SIZE / (float)font_metrics.designUnitsPerEm;
-  f32 ascent  = font_metrics.ascent * scale;
-  f32 descent = font_metrics.descent * scale;
-  
-  DWRITE_GLYPH_METRICS *glyph_metrics = arena_push(temp.arena, 
-                                                   str32.size * sizeof(DWRITE_GLYPH_METRICS));
-  IDWriteFontFace_GetGdiCompatibleGlyphMetrics(f_state->font_face, 
-                                               F_FONT_SIZE, 
-                                               1.0f, // pixelsPerDip
-                                               0, 
-                                               1, 
-                                               glyph_indices, 
-                                               (u32)str32.size, 
-                                               glyph_metrics, 
-                                               0);
-  
-  f32 total_advance = 0;
-  for(u32 i = 0; i < str32.size; i++)
-  {
-    
-    // nb: Even with GDI-compatible metrics, the returned values are in design units, 
-    // so we still must multiply by 'scale' to get pixels
-    total_advance += (f32)glyph_metrics[i].advanceWidth * scale;
-  }
-  
-  u32 padding = 2;
-  u32 padded_w = (u32)ceilf(total_advance) + (padding * 2);
-  u32 padded_h = (u32)ceilf(ascent + descent) + (padding * 2);
-  
-  // NOTE(nb): render target needs to be large enough
-  HDC dc = IDWriteBitmapRenderTarget_GetMemoryDC(f_state->bitmap_render_target);
-  HBRUSH black_brush = (HBRUSH)GetStockObject(BLACK_BRUSH);
-  RECT fill_rect = {0, 0, (LONG)padded_w, (LONG)padded_h};
-  FillRect(dc, &fill_rect, black_brush);
-  
-  //- nb: glyph run
-  DWRITE_GLYPH_RUN glyph_run = {0};
-  {
-    glyph_run.fontFace     = f_state->font_face;
-    glyph_run.fontEmSize   = F_FONT_SIZE;
-    glyph_run.glyphCount   = (u32)str32.size;
-    glyph_run.glyphIndices = glyph_indices;
-    // nb: Leave this null for automatic spacing and kerning
-    //glyph_run.glyphAdvances = NULL;
-  }
-  
-  f32 draw_x = roundf((f32)padding);
-  f32 draw_y = roundf((f32)padding + ascent);
-  
-  RECT bounds_rect = {0};
-  IDWriteBitmapRenderTarget_DrawGlyphRun(f_state->bitmap_render_target,
-                                         draw_x,
-                                         draw_y,
-                                         DWRITE_MEASURING_MODE_NATURAL,
-                                         &glyph_run,
-                                         f_state->rendering_params_smooth_hinted,
-                                         0xFFFFFFFF,
-                                         &bounds_rect);
-  
-  DIBSECTION dib = {0};
-  HBITMAP bitmap = (HBITMAP)GetCurrentObject(dc, OBJ_BITMAP);
-  GetObject(bitmap, sizeof(dib), &dib);
-  u8 *src_pixels = (u8*)dib.dsBm.bmBits;
-  u32 src_pitch  = dib.dsBm.bmWidthBytes;
-  
-  u8 *upload_buffer = arena_push(temp.arena, padded_w * padded_h * 4);
-  
-  for(u32 y = 0; y < padded_h; y++)
-  {
-    for(u32 x = 0; x < padded_w; x++)
-    {
-      u8 *src_pixel = src_pixels + (y * src_pitch) + (x * 4);
-      u8 intensity  = src_pixel[0]; 
-      
-      u32 upload_idx = (y * padded_w + x) * 4;
-      upload_buffer[upload_idx + 0] = 255;
-      upload_buffer[upload_idx + 1] = 255;
-      upload_buffer[upload_idx + 2] = 255;
-      upload_buffer[upload_idx + 3] = intensity; // write to Alpha channel
-    }
-  }
-  
-  result = r_tex2d_alloc(f_state->arena, padded_w, padded_h, upload_buffer);
-  temp_end(temp);
-  return result;
-}
-#endif

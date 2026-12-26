@@ -129,10 +129,24 @@ arena_pop_to(Arena *arena, u64 pos)
   current->pos = new_pos;
 }
 
-internal void 
+internal void
 arena_clear(Arena *arena)
 {
   arena_pop_to(arena, 0);
+}
+
+internal void
+arena_decommit_unused(Arena *arena)
+{
+  // nb: only the current block can have committed pages past its position, blocks before
+  // it are full. Keep the page range the position is in, rounded up to commit_size.
+  Arena *current = arena->current;
+  u64 keep = AlignPow2(current->pos, current->commit_size);
+  if(current->committed > keep)
+  {
+    VirtualFree((u8 *)current + keep, current->committed - keep, MEM_DECOMMIT);
+    current->committed = keep;
+  }
 }
 
 ////////////////////////////////
@@ -161,7 +175,7 @@ temp_begin(Arena *arena)
 {
   Temp temp = {0};
   temp.arena = arena;
-  temp.pos = arena->pos;
+  temp.pos = arena->current->base_pos + arena->current->pos;
   return temp;
 }
 

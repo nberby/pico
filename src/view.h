@@ -3,161 +3,109 @@
 #ifndef VIEW_H
 #define VIEW_H
 
-/*TODO(nb):
-1. Need an eviction system for images that no longer need to be loaded. Maybe this should
--  should be slightly more lenient than the neighbor_depth used for loading? Let's say
--  I load the 3 closest pictures to the current cursor, but only start evicting images
--  that are further than 3*2 from the cursor? Something like that.
-
-2. Overflow buffer: If the queue is full, add to a linked list.
--  After polling, read the list and add to the queue. This ensures
- -  that even if the queue is small/full, iamge loading logic does not halt.
-
-3. Read from argv, find the picture index in the current directory and display that first.
--  If we we this, pico can finally be uesd as a normal image viewer. 
-
-4. Load thumbnails in the background
-*/
-
-#include <wincodec.h>
-
-#define VIEW_NEIGHBOR_COUNT  5
-#define VIEW_KEEP_COUNT      VIEW_NEIGHBOR_COUNT * 3
-
-#define THREADING_ENABLED          1
-#if THREADING_ENABLED
-#define VIEW_THREAD_QUEUE_CAPACITY 128
-#define VIEW_NUM_THREADS           4
-
-
 ////////////////////////////////
-//~ nb: Threading
-typedef struct View_ThreadWorkItem View_ThreadWorkItem;
-struct View_ThreadWorkItem
-{
-  String8 filename;
-  u32     idx;
-  b32     should_kill;
-};
+//~ nb: View
+// The image list of the current folder, which images are loaded (current plus neighbors),
+// the zoom/pan camera and animation playback. Loading itself happens in the loader.
 
-typedef struct View_ThreadWorkResult View_ThreadWorkResult;
-struct View_ThreadWorkResult
-{
-  ID3D11Texture2D          *texture;
-  ID3D11ShaderResourceView *view;
-  
-  u32                      idx;
-  u32                      width;
-  u32                      height;
-};
+#define VIEW_NEIGHBOR_COUNT  5                         // nb: loaded on each side of the current image
+#define VIEW_KEEP_COUNT      (VIEW_NEIGHBOR_COUNT * 3) // nb: full images further away than this are unloaded
 
-typedef struct View_ThreadWorkQueue View_ThreadWorkQueue;
-struct View_ThreadWorkQueue
-{
-  View_ThreadWorkItem items[VIEW_THREAD_QUEUE_CAPACITY];
-  CRITICAL_SECTION critical_section;
-  HANDLE semaphore;
-  //__declspec(align(64)) 
-  u32 tail;
-  //__declspec(align(64)) 
-  u32 head;
-};
+//- nb: zoom limits
+#define VIEW_MAX_ZOOM              64.0f  // nb: one image pixel at most 64 screen pixels
+#define VIEW_MIN_ZOOM_PX           32.0f  // nb: longest side never smaller than this, unless the image already is
 
-typedef struct View_ThreadResultQueue View_ThreadResultQueue;
-struct View_ThreadResultQueue
+// nb: an animated image, every frame is a fully composited canvas
+typedef struct View_Anim View_Anim;
+struct View_Anim
 {
-  View_ThreadWorkResult items[VIEW_THREAD_QUEUE_CAPACITY];
-  CRITICAL_SECTION critical_section;
-  //__declspec(align(64)) 
-  u32 head;
-  //__declspec(align(64)) 
-  u32 tail;
+  R_Handle *frames;
+  u32      *frame_end_ms; // nb: cumulative, frame i is shown until frame_end_ms[i]
+  u32       frame_count;
+  u32       total_ms;
 };
-
-typedef struct View_ThreadContext View_ThreadContext;
-struct View_ThreadContext
-{
-  View_ThreadWorkQueue   *work_queue;
-  View_ThreadResultQueue *result_queue;
-  ID3D11Device3         *device;
-};
-
-void view_init_threads();
-void view_destroy_threads();
-DWORD WINAPI view_thread_proc(LPVOID *param);
-b32 view_push_work(View_ThreadWorkQueue *queue, u32 idx, String8 filename, b32 should_kill);
-void view_poll_result(View_ThreadResultQueue *queue);
-#endif //THREADING_ENABLED
 
 ////////////////////////////////
 typedef struct View_Image View_Image;
 struct View_Image
 {
   String8           filename;
-  R_Handle          texture;
-  Vec2              size;
+  R_Handle          texture; // nb: first frame for animations
+  View_Anim         *anim;   // nb: NULL for still images. One heap block, freed with the textures
+  Vec2              size;      // nb: real size in pixels, known from the thumbnail before the full load. 0 = unknown
+  u64               file_size; // nb: bytes, queried lazily by the info panel, 0 = unknown
   b32               is_loaded;
   b32               is_processing; // so threads dont attempt to load the same image multiple times
+
+  //- nb: thumbnail, kept for the lifetime of the folder. Requested by the strip.
+  R_Handle          thumb;
+  Vec2              thumb_size;
+  b32               thumb_loaded;
+  b32               thumb_processing;
 };
 
 typedef struct View_State View_State;
 struct View_State
 {
   Arena              *dir_arena;
-  IWICImagingFactory *wic_factory;
+  IWICImagingFactory *wic_factory; // nb: only used to load on the main thread without THREADING_ENABLED
   String8             current_dir;
-  
+  u32                 dir_serial;  // nb: bumped every time a folder is loaded
+
   //- nb: scene context
-  //String8List        file_list;
   View_Image         *images;
   u32                 image_count;
   u32                 image_idx;
-  
-#if THREADING_ENABLED
-  //- nb: threading
-  View_ThreadContext     *thread_context;
-  View_ThreadWorkQueue    thread_work_queue;
-  View_ThreadResultQueue  thread_result_queue;
-#endif
-  
+
   //- nb: display data
+  f32                bottom_inset;   // nb: pixels at the bottom of the window covered by other UI
   Vec2               current_offset;
   Vec2               current_size;
   Vec2               target_offset;
   Vec2               target_size;
   b32                is_animating;
-  ////////////////////////////////
+  u64                anim_start_qpc; // nb: when the current image started playing
+  R_Handle           last_drawn_texture; // nb: what is on screen, see view_frame_due()
 };
 
-// TODO(nb): a cleanup function for when loading a different folder than theone the process spawned in
+// TODO(nb): a cleanup function for when loading a different folder than the one the process spawned in
 
 internal void view_init(Arena *arena);
-internal void view_destroy();
-internal void view_draw();
-internal b32  view_animate();
-internal void view_reset_image();
-internal void view_reset_dir();
-
-internal void *view_load_file(Arena *arena, IWICImagingFactory *factory, String8 filename, u32 *out_width, u32 *out_height);
+internal void view_destroy(void);
+internal void view_draw(void);
+internal b32  view_animate(f64 dt); // nb: returns 1 while the view still needs redrawing
+internal void view_reset_image(void);
+internal b32  view_poll_results(void); // nb: applies everything the loader has finished, 1 if anything was
+internal b32  view_image_is_ready(View_Image *img); // nb: full image on the GPU, not just the thumbnail
+internal R_Handle view_current_texture(b32 *out_is_placeholder);
+internal b32  view_frame_due(void);    // nb: the image on screen is outdated (next GIF frame, image finished loading)
 
 internal void view_load_image(u32 idx);
 internal void view_unload_image(u32 idx);
-internal String8 view_strip_to_directory(String8 str);
+internal void view_release_image_textures(View_Image *img);
+
+//- nb: animation playback
+internal u32  view_anim_frame(View_Anim *anim, u32 *out_ms_until_next);
+internal u32  view_ms_until_redraw(void); // nb: INFINITE if nothing is playing
+
+//- nb: folders
 internal void view_parse_argv(Arena *arena, String8 str);
 internal void view_get_images_in_directory(Arena *arena, String8 path);
 internal b32  view_get_idx_from_filename(String8 filename, u32 *idx);
 
-// nb: sets the active image 
+// nb: sets the active image
 internal void view_set_image(u32 idx);
-internal iVec2 view_get_image_size(View_Image *image);
-internal View_Image *view_get_current_image();
+internal b32  view_is_in_keep_window(u32 idx);
+internal View_Image *view_get_current_image(void);
 
-internal void view_image_next();
-internal void view_image_previous();
+internal void view_image_next(void);
+internal void view_image_previous(void);
 
 // TODO(nb): better interface for these
 internal void view_zoom(i16 delta, iVec2 anchor);
-internal void view_pan(Vec2 vel);
+internal void view_pan(Vec2 delta, b32 animate); // nb: animate = 0 moves right away
+
+internal u64  view_now_qpc(void);
 
 global View_State *view_state = 0;
 
